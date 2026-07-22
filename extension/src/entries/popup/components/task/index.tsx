@@ -31,10 +31,10 @@ const NoPendingTasks = () => {
         <div className="w-full h-full flex flex-col items-center justify-center py-[3.75rem] px-[1.5rem]">
             <NoTasksIcon className="mb-[1.5rem]" />
             <div className="text-center">
-                <div className="text-[1.25rem] leading-[1.35] font-[850] text-[var(--sx-text)] mb-[0.5rem]">
+                <div className="text-[1.25rem] leading-[1.35] font-[800] text-[var(--sx-text)] mb-[0.5rem]">
                     No Pending Tasks
                 </div>
-                <div className="text-[0.875rem] leading-[1.45] font-[650] text-[var(--sx-muted)]">
+                <div className="text-[0.875rem] leading-[1.45] font-[600] text-[var(--sx-muted)]">
                     No pending tasks for sign-off or rejection at this time
                 </div>
             </div>
@@ -45,7 +45,7 @@ const NoPendingTasks = () => {
 const SigningOverlay = ({ timeout, progress, onClose }: { timeout: boolean; progress: number; onClose: () => void }) => {
     if (timeout) {
         return (
-            <div className='fixed inset-0 bg-[#101820]/82 flex items-center justify-center z-50' role="alert" aria-busy="true" aria-live="polite">
+            <div className='fixed inset-0 bg-[var(--sx-overlay)] flex items-center justify-center z-50' role="alertdialog" aria-modal="true" aria-live="assertive">
                 <div className="flex flex-col items-center rounded-[16px] bg-white px-6 py-5 shadow-[var(--sx-shadow-raised)]">
                     <div className="text-[var(--sx-danger)] text-[1rem] font-[800] mb-4">Signing Timeout</div>
                     <button
@@ -59,7 +59,7 @@ const SigningOverlay = ({ timeout, progress, onClose }: { timeout: boolean; prog
         )
     }
     return (
-        <div className='fixed inset-0 bg-[#101820]/82 flex items-center justify-center z-50' role="alert" aria-busy="true" aria-live="polite">
+        <div className='fixed inset-0 bg-[var(--sx-overlay)] flex items-center justify-center z-50' role="status" aria-live="polite">
             <div className="flex flex-col items-center">
                 <div className="animate-spin rounded-full h-12 w-12 border-[3px] border-white/30 border-t-white mb-4"></div>
                 {progress >= 75 ? (
@@ -510,33 +510,33 @@ export const TaskHome = () => {
                     </div>
                 </div>
                 <div className='cmd-expire-time mt-[1.5rem] w-full rounded-[12px] border-[0.5px] border-[rgba(0,0,0,0.2)] px-[1.5rem] pt-[1.0625rem] pb-[1rem]'>
-                    <div className='title flex w-full items-center text-left font-[500] text-[1.1875rem] text-[#000]/60'><Calendar className='mr-[0.6875rem]'></Calendar>指令有效时间</div>
+                    <div className='title flex w-full items-center text-left font-[500] text-[1.1875rem] text-[#000]/60'><Calendar className='mr-[0.6875rem]'></Calendar>{'<%valid_until_time.label%>'}</div>
                     <div className='w-full mt-[1rem] flex text-left font-[500] text-[1.5rem] leading-[1.8125]'>
-                        2025-06-20 10:02:30 UTC+8.5
+                        {'<%valid_until_time.value%>'}
                     </div>
                 </div>
                 <div className='cmd-coin-type mt-[1.5rem] w-full rounded-[12px] border-[0.5px] border-[rgba(0,0,0,0.2)] px-[1.5rem] pt-[1.0625rem] pb-[1rem]'>
-                    <div className='title flex w-full items-center text-left font-[500] text-[1.1875rem] text-[#000]/60'><CoinIcon className='mr-[0.6875rem]'></CoinIcon>币种</div>
+                    <div className='title flex w-full items-center text-left font-[500] text-[1.1875rem] text-[#000]/60'><CoinIcon className='mr-[0.6875rem]'></CoinIcon>{'<%coin_type.label%>'}</div>
                     <div className='w-full mt-[1rem] wrap-break-word hyphens-auto text-left font-[500] text-[1.5rem] leading-[1.8125]'>
-                        0xe09c3f6dfbb9ce994eafa9e84327dd52b06eb09aadc824e36d325d4f87cc5b82::remi::REMI
+                        {'<%coin_type.value%>'}
                     </div>
                 </div>
                 <div className='cmd-coin-type mt-[1.5rem] w-full rounded-[12px] border-[0.5px] border-[rgba(0,0,0,0.2)] px-[1.5rem] pt-[1.0625rem] pb-[1rem]'>
-                    <div className='title flex w-full items-center text-left font-[500] text-[1.1875rem] text-[#000]/60'><AddressCardIcon className='mr-[0.6875rem]'></AddressCardIcon>源地址</div>
+                    <div className='title flex w-full items-center text-left font-[500] text-[1.1875rem] text-[#000]/60'><AddressCardIcon className='mr-[0.6875rem]'></AddressCardIcon>{'<%source_address.label%>'}</div>
                     <div className='w-full mt-[1rem] wrap-break-word hyphens-auto text-left font-[500] text-[1.5rem] leading-[1.8125]'>
-                        304b7de5-19eb-475c-a653-b60b09aa8bd2
+                        {'<%source_address.value%>'}
                     </div>
                 </div>
                 <div className='cmd-coin-type mt-[1.5rem] w-full rounded-[12px] border-[0.5px] border-[rgba(0,0,0,0.2)] px-[1.5rem] pt-[1.0625rem] pb-[1rem]'>
-                    <div className='title flex w-full items-center text-left font-[500] text-[1.1875rem] text-[#000]/60'><TagIcon className='mr-[0.6875rem]'></TagIcon>数额</div>
+                    <div className='title flex w-full items-center text-left font-[500] text-[1.1875rem] text-[#000]/60'><TagIcon className='mr-[0.6875rem]'></TagIcon>{'<%amount.label%>'}</div>
                     <div className='w-full mt-[1rem] wrap-break-word hyphens-auto text-left font-[500] text-[1.5rem] leading-[1.8125]'>
-                        100,000
+                        {'<%amount.value%>'}
                     </div>
                 </div>
                 <div className='cmd-coin-type mt-[1.5rem] w-full rounded-[12px] border-[0.5px] border-[rgba(0,0,0,0.2)] px-[1.5rem] pt-[1.0625rem] pb-[1rem]'>
-                    <div className='title flex w-full items-center text-left font-[500] text-[1.1875rem] text-[#000]/60'><AddressCardIcon className='mr-[0.6875rem]'></AddressCardIcon>目标地址</div>
+                    <div className='title flex w-full items-center text-left font-[500] text-[1.1875rem] text-[#000]/60'><AddressCardIcon className='mr-[0.6875rem]'></AddressCardIcon>{'<%target_address.label%>'}</div>
                     <div className='w-full mt-[1rem] wrap-break-word hyphens-auto text-left font-[500] text-[1.5rem] leading-[1.8125]'>
-                        304b7de5-19eb-475c-a653-b60b09aa8bd2
+                        {'<%target_address.value%>'}
                     </div>
                 </div>
             </div>

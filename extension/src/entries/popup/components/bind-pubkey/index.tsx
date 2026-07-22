@@ -15,7 +15,7 @@ const BindOverlay = ({ onClose }: { onClose: () => void }) => (
     <div className='fixed inset-0 bg-[#101820]/82 flex items-center justify-center z-50' role="alert" aria-busy="true" aria-live="polite">
         <div className="flex flex-col items-center rounded-[16px] bg-white px-6 py-5 shadow-[var(--sx-shadow-raised)]">
             <div className="animate-spin rounded-full h-12 w-12 border-[3px] border-[var(--sx-brand)]/30 border-t-[var(--sx-brand)] mb-4"></div>
-            <div className="text-[var(--sx-text)] text-[1rem] font-[800]">Binding...</div>
+            <div className="text-[var(--sx-text)] text-[1rem] font-[800]">Linking...</div>
         </div>
     </div>
 )
@@ -79,7 +79,7 @@ export const BindPubKey = () => {
                         Cancel
                     </Button>
                     <Button variant='primary' onClick={onSubmit} disabled={signing} loading={signing}>
-                        {signing ? 'Binding...' : 'Bind Now'}
+                        {signing ? 'Linking...' : 'Link Now'}
                     </Button>
                 </div>
             </section>

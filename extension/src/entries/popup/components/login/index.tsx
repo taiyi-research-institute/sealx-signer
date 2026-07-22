@@ -16,6 +16,7 @@ import { useSessionStore } from '@src/core/state';
 import type { ConnectionRequest } from 'sealx-message';
 import { loginAnimatingRef, loginAnimatingMeta } from '@src/core/state/login-animating';
 import sealxLogoSvg from '@assets/svg/sealx-logo.svg?raw';
+import { VersionFooter } from '../version-footer';
 
 const LOGGING_IN_DURATION_MS = 5_00;
 
@@ -268,8 +269,11 @@ export default function Login() {
             </div>
           </>
         )}
-        <div className=" text-[#000]/36 text-[1.5625rem] leading-[2.5] font-nanum-pen absolute bottom-[32px]  w-full text-center">
-          What you see is what you sign
+        <div className="absolute bottom-[24px] w-full text-center">
+          <div className="text-[#000]/36 text-[1.5625rem] leading-[2.5] font-nanum-pen">
+            What you see is what you sign
+          </div>
+          <VersionFooter />
         </div>
       </div>
     </div>

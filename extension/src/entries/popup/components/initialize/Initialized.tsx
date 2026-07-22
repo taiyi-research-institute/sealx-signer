@@ -4,6 +4,7 @@ import { closeWindow } from '@src/core/background';
 import { useMemo } from 'react';
 import Button from '@src/components/button';
 import { useSealXNavigate } from '../../hooks/useSealXNavigate';
+import { VersionFooter } from '../version-footer';
 
 export function Initialized() {
     const navigate = useSealXNavigate();
@@ -47,8 +48,11 @@ export function Initialized() {
                     </Button>
                 </div>
 
-                <div className='text-[#000]/36 text-[1.5625rem] leading-[2.5] font-nanum-pen absolute bottom-[32px] w-full text-center'>
-                    What you see is what you sign
+                <div className='absolute bottom-[24px] w-full text-center'>
+                    <div className='text-[#000]/36 text-[1.5625rem] leading-[2.5] font-nanum-pen'>
+                        What you see is what you sign
+                    </div>
+                    <VersionFooter />
                 </div>
             </div>
         </div>

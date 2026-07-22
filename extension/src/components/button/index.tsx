@@ -46,10 +46,10 @@ const Button = ({
     const variantStyles = {
         primary: disabled || loading
             ? 'bg-[#101820]/56 text-[#fff] border-[#101820]/0 cursor-not-allowed shadow-none'
-            : 'bg-[#101820] text-[#fff] border-[#101820] hover:border-[#101820]! hover:shadow-[0_10px_20px_rgba(16,24,32,0.14)] active:translate-y-[1px] cursor-pointer',
+            : 'bg-[#101820] text-[#fff] border-[#101820] hover:border-[#101820]! hover:shadow-[0_10px_20px_rgba(16,24,32,0.14)] active:scale-[0.985] cursor-pointer',
         secondary: disabled || loading
             ? 'bg-transparent text-[#5a6677]/56 border-[#dce3ea] cursor-not-allowed shadow-none'
-            : 'bg-[#fff] text-[#344052] border-[#cfd8e2] hover:border-[#0aa06e]/50 hover:bg-[#ecf8f3] active:translate-y-[1px] cursor-pointer'
+            : 'bg-[#fff] text-[#344052] border-[#cfd8e2] hover:border-[#0aa06e]/50 hover:bg-[#ecf8f3] active:scale-[0.985] cursor-pointer'
     }
 
     // Width styles - primary buttons have fixed width, secondary buttons adjust to content
