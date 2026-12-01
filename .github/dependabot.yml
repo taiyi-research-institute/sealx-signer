@@ -1,0 +1,46 @@
+# Automated dependency + action updates.
+# Every Dependabot PR runs the Security Gates workflow (security.yml), so a bump
+# that introduces a HIGH/CRITICAL advisory, fails the KDF tests, or trips Semgrep
+# is blocked before merge. This turns the audit gates into continuous remediation.
+version: 2
+updates:
+  # Extension — the only workspace with a committed lockfile (deterministic audits).
+  - package-ecosystem: "npm"
+    directory: "/extension"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    labels: ["dependencies", "security"]
+    groups:
+      minor-and-patch:
+        update-types: ["minor", "patch"]
+
+  # Published packages (sealx-core / sealx-message / sealx-sdk).
+  - package-ecosystem: "npm"
+    directory: "/packages/sealx-core"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+    labels: ["dependencies"]
+
+  - package-ecosystem: "npm"
+    directory: "/packages/sealx-message"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+    labels: ["dependencies"]
+
+  - package-ecosystem: "npm"
+    directory: "/packages/sealx-sdk"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+    labels: ["dependencies"]
+
+  # GitHub Actions used by CI workflows.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+    labels: ["dependencies", "ci"]

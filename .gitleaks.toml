@@ -1,0 +1,55 @@
+# gitleaks configuration — SealX signer
+#
+# Policy: STRICT. Any credential/secret committed to the repo blocks the gate.
+# The allowlist below suppresses ONLY verified non-secrets (vendored tooling docs,
+# build output, test fixtures, and *public* identifiers such as OAuth client IDs and
+# the Chrome extension public key). It intentionally does NOT suppress real secrets.
+#
+# Known backlog: LEGACY_SEALX_KEY in extension/src/core/background/index.ts was
+# committed historically. Per policy it is NOT allowlisted, so it keeps the
+# full-history scan RED until it is rotated and history is rewritten.
+# See _bmad-output/implementation-artifacts/tech-spec-security-gates.md.
+# To temporarily grant an exception while the rotation is scheduled, see
+# "TEMPORARY EXCEPTION" at the bottom of this file.
+
+[extend]
+# Inherit gitleaks' built-in rule set (~200 detectors).
+useDefault = true
+
+[allowlist]
+description = "Verified non-secrets only. Add a line here ONLY with a justification comment."
+paths = [
+  # Vendored AI-workflow tooling (BMAD) — docs + hashed file manifests, no credentials.
+  '''_bmad/''',
+  # Regenerated build output (also gitignored); never authored by hand.
+  '''extension/dist_chrome/''',
+  # Test fixtures — dummy addresses embedded in data-key attributes.
+  '''test/src/''',
+  # Extension unit tests — use the already-public LEGACY_SEALX_KEY to build
+  # realistic legacy records; redundant with the finding in src, suppress here only.
+  '''extension/test/''',
+  # Local-only files that are gitignored (defense in depth for `gitleaks dir` runs).
+  '''extension/\.env''',
+  '''extension/extension\.pem''',
+]
+# Exact public identifiers that the generic-api-key heuristic trips on but are NOT secrets.
+regexes = [
+  # Google OAuth *public* client IDs (public by design, shipped in the extension manifest).
+  '''978435840566-[a-z0-9]+\.apps\.googleusercontent\.com''',
+  # Chrome extension *public* key (derived from the public half of extension.pem; used for a stable ID).
+  '''MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A''',
+]
+
+# ---------------------------------------------------------------------------
+# TEMPORARY EXCEPTION (disabled by default — do NOT uncomment without a tracking issue)
+#
+# Strict mode blocks the legacy hardcoded key. If a release is genuinely blocked
+# before rotation completes, uncomment the block below for a time-boxed waiver,
+# then remove it the moment the key is rotated and history rewritten.
+#
+# [[rules]]
+# id = "generic-api-key"
+# [rules.allowlist]
+# regexTarget = "match"
+# regexes = ['''7f35d4e45d3724baa39beb35202c6955a55e24fff815335c4c72b86d3b8ffa7c''']
+# ---------------------------------------------------------------------------

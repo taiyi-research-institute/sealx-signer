@@ -14,7 +14,12 @@
     "type": "commonjs",
     "main": "index.js",
     "scripts": {
-        "test": "test"
+        "test": "test",
+        "prepare": "bash scripts/security/install-hooks.sh || true",
+        "security:secrets": "bash scripts/security/audit-secrets.sh",
+        "security:deps": "bash scripts/security/audit-deps.sh",
+        "security:code": "bash scripts/security/audit-code.sh",
+        "security:all": "npm run security:secrets && npm run security:deps && npm run security:code"
     },
     "devDependencies": {
         "@rollup/plugin-commonjs": "^28.0.9",

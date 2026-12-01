@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# pre-push — block secrets being pushed and high/critical dependency vulns.
+#
+# Scans every commit about to be pushed (not the whole history: that lives in CI)
+# and runs the production code + dependency audits. Checks are independent so all
+# failures are reported in a single push attempt.
+set -uo pipefail
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+cd "$REPO_ROOT"
+# shellcheck source=../scripts/security/lib.sh
+source "$REPO_ROOT/scripts/security/lib.sh"
+
+failed=0
+zero="0000000000000000000000000000000000000000"
+
+# Pre-push receives: <local-ref> <local-sha> <remote-ref> <remote-sha>
+while read -r local_ref local_sha remote_ref remote_sha; do
+    [[ -z "${local_sha:-}" ]] && continue
+    # Deleting a remote branch sends the zero SHA; nothing to scan.
+    [[ "$local_sha" == "$zero" ]] && continue
+
+    if [[ "$remote_sha" == "$zero" ]]; then
+        # New branch: scan everything reachable from the pushed commit.
+        range="$local_sha"
+    else
+        range="$remote_sha..$local_sha"
+    fi
+
+    echo "▶ Secret scan for pushed commits: $range"
+    if ! gitleaks git --log-opts="$range" "$gitleaks_common_args[@]" "$REPO_ROOT"; then
+        gate_blocked "secret-scan (push range $range)" \
+            "A secret exists in a commit you are pushing. Rotate it and remove it from the commit(s) before pushing."
+        failed=1
+    fi
+done
+
+echo "▶ Dependency audit (production)"
+if ! "$REPO_ROOT/scripts/security/audit-deps.sh"; then
+    failed=1
+fi
+
+echo "▶ Code audit (Semgrep, ERROR severity)"
+if ! "$REPO_ROOT/scripts/security/audit-code.sh"; then
+    failed=1
+fi
+
+if [[ $failed -ne 0 ]]; then
+    echo "✖ pre-push blocked. Fix the issues above (CI enforces these regardless of --no-verify)." >&2
+    exit 1
+fi
+
+echo "✔ pre-push: no secrets in pushed commits; dependencies clean."
+exit 0
