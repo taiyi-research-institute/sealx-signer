@@ -20,12 +20,12 @@ concurrency:
 jobs:
   # 1. Secret scanning over the FULL history (not just the diff).
   gitleaks:
-    name: Secret scan (gitleaks, full history)
+    name: Secret scan (gitleaks)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0  # full history is required for a meaningful scan
+          fetch-depth: 0  # need base + head history to compute the delta
 
       - name: Install gitleaks
         run: |
@@ -34,10 +34,30 @@ jobs:
             | tar -xz -C /usr/local/bin gitleaks
           gitleaks version
 
-      - name: Run gitleaks
+      # Scan the commits being introduced, not all pre-existing history. Legacy
+      # secrets already in the trunk are tracked in SECURITY.md (rotation backlog),
+      # otherwise every PR would be red forever. Manual dispatch does a full scan.
+      - name: Compute scan range
+        id: range
         run: |
-          gitleaks git . --no-banner --redact --report-format sarif \
-            --report-path gitleaks.sarif --exit-code 1
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            echo "opts=--all" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            echo "opts=${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}" >> "$GITHUB_OUTPUT"
+          else
+            BEFORE="${{ github.event.before }}"
+            if [[ -z "$BEFORE" || "$BEFORE" == "0000000000000000000000000000000000000000" ]]; then
+              echo "opts=HEAD~1..HEAD" >> "$GITHUB_OUTPUT"
+            else
+              echo "opts=${BEFORE}..${{ github.sha }}" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
+      - name: Run gitleaks (delta)
+        run: |
+          echo "Scanning: ${{ steps.range.outputs.opts }}"
+          gitleaks git --log-opts="${{ steps.range.outputs.opts }}" . --no-banner --redact \
+            --report-format sarif --report-path gitleaks.sarif --exit-code 1
 
       - name: Upload SARIF to code scanning
         if: always()

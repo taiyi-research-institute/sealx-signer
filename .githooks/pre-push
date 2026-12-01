@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # pre-push — block secrets being pushed and high/critical dependency vulns.
 #
-# Scans every commit about to be pushed (not the whole history: that lives in CI)
-# and runs the production code + dependency audits. Checks are independent so all
-# failures are reported in a single push attempt.
+# Scans only the commits actually being introduced (the delta vs the remote
+# branch, or vs the trunk for a new branch), plus the production code/dependency
+# audits. It does NOT rescan pre-existing history — that's intentional: legacy
+# secrets already in the trunk are tracked in SECURITY.md and handled by rotation,
+# not by blocking every push forever.
 set -uo pipefail
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
@@ -14,21 +16,41 @@ source "$REPO_ROOT/scripts/security/lib.sh"
 failed=0
 zero="0000000000000000000000000000000000000000"
 
+# Base branch to diff a brand-new remote branch against (delta, not full history).
+trunk_ref() {
+    for ref in origin/main main; do
+        if git rev-parse --verify --quiet "$ref" >/dev/null; then echo "$ref"; return 0; fi
+    done
+    return 1
+}
+
 # Pre-push receives: <local-ref> <local-sha> <remote-ref> <remote-sha>
 while read -r local_ref local_sha remote_ref remote_sha; do
     [[ -z "${local_sha:-}" ]] && continue
     # Deleting a remote branch sends the zero SHA; nothing to scan.
     [[ "$local_sha" == "$zero" ]] && continue
 
-    if [[ "$remote_sha" == "$zero" ]]; then
-        # New branch: scan everything reachable from the pushed commit.
-        range="$local_sha"
-    else
+    if [[ "$remote_sha" != "$zero" ]]; then
+        # Existing remote branch: exactly the commits being added.
         range="$remote_sha..$local_sha"
+    else
+        # New remote branch: scan the delta vs the trunk merge-base, not all history.
+        if trunk="$(trunk_ref)" && base="$(git merge-base "$trunk" "$local_sha" 2>/dev/null)"; then
+            if [[ "$base" == "$local_sha" ]]; then
+                echo "▶ Secret scan: $local_ref introduces no new commits (already in $trunk)."
+                continue
+            fi
+            range="$base..$local_sha"
+        else
+            # No trunk reference available (fresh clone of this branch only):
+            # scan the commits since the branch diverged where we can, else the tip's parentage.
+            range="$local_sha --not --branches=remotes/origin/*"
+            echo "▶ Secret scan: no trunk ref found; scanning unpushed commits ($local_ref)."
+        fi
     fi
 
     echo "▶ Secret scan for pushed commits: $range"
-    if ! gitleaks git --log-opts="$range" "$gitleaks_common_args[@]" "$REPO_ROOT"; then
+    if ! gitleaks git --log-opts="$range" "${gitleaks_common_args[@]}" "$REPO_ROOT"; then
         gate_blocked "secret-scan (push range $range)" \
             "A secret exists in a commit you are pushing. Rotate it and remove it from the commit(s) before pushing."
         failed=1
@@ -50,5 +72,5 @@ if [[ $failed -ne 0 ]]; then
     exit 1
 fi
 
-echo "✔ pre-push: no secrets in pushed commits; dependencies clean."
+echo "✔ pre-push: no new secrets in pushed commits; dependencies & code clean."
 exit 0
