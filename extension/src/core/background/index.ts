@@ -3,8 +3,23 @@ import messager from "../messager"
 import CryptoJS from "crypto-js"
 import type { Eip712Struct, SealxSession } from "sealx-core"
 
-const LEGACY_SEALX_KEY = '7f35d4e45d3724baa39beb35202c6955a55e24fff815335c4c72b86d3b8ffa7c'
+// Historical (pre-rotation) pepper. This value is PUBLIC: it was committed to git
+// history and MUST be shipped inside the extension so records written under it can
+// be located and migrated on unlock — so it cannot be hidden from the bundle.
+// It is env-overridable (VITE_LEGACY_SEALX_KEY) so production can inject it from a
+// secret and eventually stop shipping the literal; the hardcoded value below is a
+// last-resort fallback ONLY, to avoid locking users out if the env var is missing.
+const LEGACY_SEALX_KEY =
+    import.meta.env.VITE_LEGACY_SEALX_KEY ||
+    '7f35d4e45d3724baa39beb35202c6955a55e24fff815335c4c72b86d3b8ffa7c'
 const SEALX_KEY = import.meta.env.VITE_SEALX_KEY || LEGACY_SEALX_KEY
+
+/**
+ * Pepper generation currently in use. Bump to 2 (and set VITE_SEALX_KEY to the
+ * NEW, rotated pepper) when performing the Step B rotation. While version === 1 the
+ * old pepper is also the current one, so legacy key migration is a no-op.
+ */
+export const SEALX_KEY_VERSION = Number(import.meta.env.VITE_SEALX_KEY_VERSION ?? 1)
 
 declare global {
     interface Window {
@@ -22,6 +37,20 @@ declare global {
  */
 export const hashPin = (pin: string): string => {
     return CryptoJS.SHA256(pin + SEALX_KEY).toString(CryptoJS.enc.Hex)
+}
+
+/**
+ * Hashes a pin with the LEGACY pepper — only meaningful once the pepper has been
+ * rotated (SEALX_KEY_VERSION >= 2). Used to locate and migrate records written
+ * under the old pepper. At version 1 it equals hashPin().
+ */
+export const hashPinLegacy = (pin: string): string => {
+    // Fail loudly rather than derive against an empty/undefined pepper — the latter
+    // would silently produce a wrong id and strand records from migration.
+    if (!LEGACY_SEALX_KEY) {
+        throw new Error('LEGACY_SEALX_KEY unavailable; cannot migrate records from the old pepper.')
+    }
+    return CryptoJS.SHA256(pin + LEGACY_SEALX_KEY).toString(CryptoJS.enc.Hex)
 }
 
 /**
@@ -79,6 +108,26 @@ export const resetSealxPin = async (address: string, old: string, pin: string): 
  */
 export const checkPin = async (pin: string): Promise<boolean> => {
     return await sendMessage<boolean>(hashPin(pin), SealxTopic.CHECK_PIN)
+}
+
+/**
+ * Migrates a PIN-keyed private-key record from the legacy pepper to the current
+ * one, in place. The background server already only holds the *hashed* material,
+ * so we send both the new (current-pepper) and legacy material and let it locate
+ * the record by either id and rewrite it atomically. Idempotent and a no-op unless
+ * the pepper was rotated (SEALX_KEY_VERSION >= 2) and a legacy record still exists.
+ * Safe to call before every PIN-bearing operation.
+ */
+export const migrateSessionKey = async (pin: string): Promise<void> => {
+    try {
+        await sendMessage<void>(
+            { pin: hashPin(pin), oldPin: hashPinLegacy(pin) },
+            SealxTopic.KEY_MIGRATE,
+        )
+    } catch (error) {
+        // Migration is best-effort and must never block the primary operation.
+        console.warn('[migrateSessionKey] skipped:', error)
+    }
 }
 
 /**

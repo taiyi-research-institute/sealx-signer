@@ -31,6 +31,22 @@ export interface PrivateKeyStoreRecord {
     iv: string;
     slat: string
     address: string
+    /**
+     * Key-derivation version for `encrypted`.
+     *  - 1 (or undefined): legacy PBKDF2-SHA256 @ 100k (sealx-core).
+     *  - 2: PBKDF2-SHA256 @ {@link KDF_V2_ITERATIONS}, same wire format.
+     * Missing on records created before the versioning upgrade (= v1). Records are
+     * transparently re-encrypted to the current version on the next successful
+     * unlock (see `getPrivateKey`/`migratePrivateKeyRecord`).
+     */
+    kdfVersion?: number
+    /**
+     * Pepper generation used when this record was written.
+     *  - undefined or 1: legacy pepper (`LEGACY_SEALX_KEY`).
+     *  - 2+: the rotated pepper (`VITE_SEALX_KEY`, SEALX_KEY_VERSION).
+     * Drives migration of the storage id (which depends on the hashed pin material).
+     */
+    pepperVersion?: number
 }
 
 
@@ -49,4 +65,6 @@ export type SealxBaseInfo = {
     updateTime: number
     installedTime: number;
     sessionTimeout?: number
+    /** Pepper generation under which the stored private-key record(s) were written. */
+    pepperVersion?: number
 };

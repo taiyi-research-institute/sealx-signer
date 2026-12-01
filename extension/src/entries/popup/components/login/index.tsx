@@ -2,7 +2,7 @@
 import './styles.css';
 import { Password } from '../password';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { login } from '@src/core/background';
+import { login, migrateSessionKey } from '@src/core/background';
 import messager from '@src/core/messager';
 // import { localStorageWrapper } from 'sealx-core';
 import { useRequestContext } from '@src/hooks/useRequestContextHook';
@@ -162,6 +162,8 @@ export default function Login() {
           activeTabHost,
         });
         try {
+          // Upgrade any legacy-pepper record to the current pepper before login.
+          await migrateSessionKey(value);
           const res = await login(value, userId, activeTabHost);
           console.warn(`[TRACE-CONNECT:LOGIN] login result #${loginCallIndex}`, {
             resUserId: res?.userId,
