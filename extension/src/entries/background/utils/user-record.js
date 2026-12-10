@@ -6,14 +6,18 @@ import CryptoJS from 'crypto-js';
 /**
  * @param {any} existing existing SealxAccount record or null
  * @param {{userId?: string, host?: string, pk?: string, email?: string, userName?: string}} input
- * @returns {any} the merged record (mutates `existing` when provided, matching DB upsert semantics)
+ * @returns {any} the merged record (a shallow copy; `existing` is never mutated)
  */
 export const mergeUserRecord = (existing, input = {}) => {
-    // nosemgrep: sealx.crypto.weak-hash-md5-sha1 -- MD5 here is a deterministic DB index key (host:userId), not a security primitive
     const userId = input.userId ?? existing?.userId ?? '';
     const host = input.host ?? existing?.host ?? '';
+    // nosemgrep: sealx.crypto.weak-hash-md5-sha1 -- MD5 here is a deterministic DB index key (host:userId), not a security primitive
     const id = existing?.id ?? CryptoJS.MD5(`${host}:${userId}`).toString();
-    const record = existing ?? { id, host, userId, email: '', userName: '', pk: '' };
+    const record = existing ? { ...existing } : { id, host, userId, email: '', userName: '', pk: '' };
+    if (record.id == null) record.id = id; // backfill legacy/partial records that lack an id
+    // pk is truthy-guarded on purpose: a no-pk update must never clear an existing
+    // pk (the bind bug). email/userName use `!== undefined` so an explicit '' clears,
+    // while absence preserves the stored value.
     if (input.pk) record.pk = input.pk;
     if (input.email !== undefined) record.email = input.email;
     if (input.userName !== undefined) record.userName = input.userName;

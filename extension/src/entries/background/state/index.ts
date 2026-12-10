@@ -777,8 +777,16 @@ export const addUser = async (userId: string, host: string, user?: SealxAccount)
     const db = userTable()
     try {
         const existing = await db.getItem<SealxAccount>(key)
-        const record = mergeUserRecord(existing, { userId, host, ...(user ?? {}) })
-        await db.setItem(key, record)
+        // Key-deriving args go last so a caller's user.userId/user.host can't desync from `key`.
+        const record = mergeUserRecord(existing, { ...(user ?? {}), userId, host })
+        const isUpdate = !!user && (
+            !!user.pk ||
+            user.email !== undefined ||
+            user.userName !== undefined
+        )
+        if (!existing || isUpdate) {
+            await db.setItem(key, record)
+        }
         return record as SealxAccount
     } finally {
         db.close()
