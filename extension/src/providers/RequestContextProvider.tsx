@@ -10,6 +10,7 @@ import type { ReplyFunc } from 'sealx-message';
 import type { SealxSession } from 'sealx-core';
 import { useRequestStore } from '@src/core/state/request';
 import { requestCache, REQUEST_CACHE_KEY } from '@src/core/request-cache';
+import { resolveRequestIdentity, isSessionMatch } from './panel-identity';
 import {
   loginAnimatingRef,
   loginAnimatingMeta,
@@ -26,15 +27,12 @@ interface RequestContextProps {
 }
 
 /**
- * Check if session is expired or invalid
+ * Startup-only check: a session may start the panel if it exists and is unexpired.
+ * Request-identity matching is handled by `isSessionMatch` at the routing sites.
+ * (Task 8 will make the startup paths request-identity aware.)
  */
-const isSessionValid = (session: SealxSession | null, host?: string, userId?: string): boolean => {
-  if (!session) return false;
-  if (session.expire <= Date.now()) return false;
-  if (host && session.host !== host) return false;
-  if (userId && session.userId !== userId) return false;
-  return true;
-};
+const isSessionValid = (session: SealxSession | null): boolean =>
+  !!session && session.expire > Date.now();
 
 const REQUEST_ONLY_ROUTES = new Set(['/bind-pubkey', '/task-detail', '/task-home']);
 const PANEL_TRIGGER_MAX_AGE_MS = 10_000;
@@ -231,7 +229,8 @@ export const RequestContextProvider: React.FC<RequestContextProps> = ({ children
    */
   const getTargetRoute = useCallback(
     (req: SealxRequest, currentSession: SealxSession | null): string | null => {
-      const sessionValid = isSessionValid(currentSession, req.payload?.host, req.payload?.userId);
+      const identity = resolveRequestIdentity(req);
+      const sessionValid = isSessionMatch(currentSession, identity, Date.now());
 
       // For CONNECT requests
       if (req.topic === SealxTopic.CONNECT) {
@@ -332,9 +331,10 @@ export const RequestContextProvider: React.FC<RequestContextProps> = ({ children
         setHost(newHost);
         setUserId(newUserId);
         setTitle(newTitle);
-      } else if (req.header) {
-        if (req.header.host) setHost(req.header.host);
-        if (req.header.userId) setUserId(req.header.userId);
+      } else {
+        const identity = resolveRequestIdentity(req);
+        if (identity.host) setHost(identity.host);
+        if (identity.userId) setUserId(identity.userId);
       }
     },
     [setHost, setUserId],

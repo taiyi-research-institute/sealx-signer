@@ -13,7 +13,7 @@ import { SealxTopic } from 'sealx-message';
 import type { ReplyFunc } from 'sealx-message';
 import { usePinInputMode } from '../../utils/pinInputMode';
 import { useSessionStore } from '@src/core/state';
-import type { ConnectionRequest } from 'sealx-message';
+import { resolveRequestIdentity } from '@src/providers/panel-identity';
 import { loginAnimatingRef, loginAnimatingMeta } from '@src/core/state/login-animating';
 import sealxLogoSvg from '@assets/svg/sealx-logo.svg?raw';
 import { VersionFooter } from '../version-footer';
@@ -61,27 +61,30 @@ export default function Login() {
       loginDone: loginDoneRef.current,
     });
     latestTopicRef.current = request.topic;
-    if (request.topic === SealxTopic.LOGIN || request.topic === SealxTopic.CONNECT) {
+    if (
+      request.topic === SealxTopic.LOGIN ||
+      request.topic === SealxTopic.CONNECT ||
+      request.topic === SealxTopic.BIND_PK ||
+      request.topic === SealxTopic.SIGN ||
+      request.topic === SealxTopic.BATCH_SIGN
+    ) {
       reply.current = request.reply ?? null;
-      const connectRequest = request as ConnectionRequest;
-      if (!userId) {
-        const inferredUserId = connectRequest.payload?.userId || connectRequest.header?.userId;
+      const identity = resolveRequestIdentity(request);
+      if (!userId && identity.userId) {
         console.warn(
-          '[TRACE-CONNECT:LOGIN] WARNING: no userId in context for LOGIN/CONNECT topic',
+          '[TRACE-CONNECT:LOGIN] WARNING: no userId in context for LOGIN/CONNECT/BIND_PK/SIGN topic',
           request,
-          inferredUserId,
+          identity.userId,
         );
-
-        setUserId(inferredUserId || '');
+        setUserId(identity.userId);
       }
-      if (!activeTabHost) {
-        const inferredHost = connectRequest.payload?.host || connectRequest.header?.host;
+      if (!activeTabHost && identity.host) {
         console.warn(
-          '[TRACE-CONNECT:LOGIN] WARNING: no activeTabHost in context for LOGIN/CONNECT topic',
+          '[TRACE-CONNECT:LOGIN] WARNING: no activeTabHost in context for LOGIN/CONNECT/BIND_PK/SIGN topic',
           request,
-          inferredHost,
+          identity.host,
         );
-        setActiveTabHost(inferredHost || '');
+        setActiveTabHost(identity.host);
       }
     }
   }, [request.topic, request.reply, setUserId, userId, request, setActiveTabHost, activeTabHost]);
