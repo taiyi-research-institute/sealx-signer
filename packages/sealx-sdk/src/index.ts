@@ -534,6 +534,8 @@ export const bindSealx = async (userId?: string | number): Promise<string> => {
 		sealxSigner.account = {
 			...sealxSigner.account,
 			userId,
+			pk: '',
+			newPk: '',
 		};
 	}
 
@@ -659,6 +661,8 @@ export const signBySealx = async <T = unknown>(
 		sealxSigner.account = {
 			...sealxSigner.account,
 			userId,
+			pk: '',
+			newPk: '',
 		};
 	}
 	// Initialize if needed
@@ -793,6 +797,8 @@ export const sendSignResponse = async (
 		sealxSigner.account = {
 			...sealxSigner.account,
 			userId,
+			pk: '',
+			newPk: '',
 		};
 	}
 	// Initialize if needed

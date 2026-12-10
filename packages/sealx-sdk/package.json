@@ -39,7 +39,7 @@
     "scripts": {
         "build": "rollup -c",
         "prepublishOnly": "npm run build",
-        "test": "echo \"No tests specified\""
+        "test": "node --test test/*.test.mjs"
     },
     "dependencies": {
         "@types/aes-js": "^3.1.4",
