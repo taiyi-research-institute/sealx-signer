@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SealxTopic } from 'sealx-message';
 import { selectStartupRequest, BUSINESS_TOPICS } from '../src/providers/startup-request.js';
+import { withReceivedAt } from '../src/entries/background/utils/stamp-request.js';
 
 const NOW = 1_700_000_000_000;
 const fresh = (over = {}) => ({
@@ -82,10 +83,12 @@ test('rejects null request', () => {
   assert.equal(selectStartupRequest(null, { now: NOW, activeTabId: 7 }), null);
 });
 
-test('receivedAt is stamped on the header so freshness can be judged later', () => {
-  // Contract test: onForward must set header.receivedAt = Date.now() before caching.
-  // Verified structurally in integration; here we assert the selector consumes it.
-  const req = fresh();
-  req.header.receivedAt = Date.now();
-  assert.equal(selectStartupRequest(req, { now: Date.now(), activeTabId: 7 }), req);
+test('withReceivedAt stamps a fresh copy without mutating the original', () => {
+  const req = fresh({ header: { requestId: 'QN-1-1', tabId: 7 } });
+  const stamped = withReceivedAt(req, NOW);
+  assert.equal(stamped.header.receivedAt, NOW);
+  assert.equal(stamped.topic, req.topic);
+  assert.equal(req.header.receivedAt, undefined, 'original not mutated');
+  // and the selector now accepts the stamped copy
+  assert.equal(selectStartupRequest(stamped, { now: NOW, activeTabId: 7 }), stamped);
 });

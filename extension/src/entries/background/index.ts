@@ -24,6 +24,7 @@ import { TabManager, type Eip712Struct } from "sealx-core";
 import { requestCache } from "@src/core/request-cache";
 import { createMemorySigningProvider } from "./signing-providers";
 import { signingFailure, SigningError } from "./signing-errors";
+import { withReceivedAt } from './utils/stamp-request';
 
 /**
  * Current version of the IndexedDB database schema
@@ -130,8 +131,7 @@ messager.on(SealxTopic.CONNECT, async (request: SealxRequest<{ userId: string, t
         return { session: state.session, account: user }
     } else {
         clearSessionFor(host, userId)
-        request.header.receivedAt = Date.now()
-        await requestCache.set(request)
+        await requestCache.set(withReceivedAt(request, Date.now()))
         // Panel opens via gesture channel (content script click listener),
         // not via openPanel(). Store the request for panel self-routing.
 
@@ -189,8 +189,7 @@ messager.onForward(MessageChannel.POPUP, async (request: SealxRequest) => {
     const state = sessionStore.getState()
     if (host) state.setHost(host)
     if (userId) state.setUserId(userId)
-    request.header.receivedAt = Date.now()
-    await requestCache.set(request)
+    await requestCache.set(withReceivedAt(request, Date.now()))
     // Store request in session cache — panel self-routes from cache on load.
     // Panel opens via gesture channel (content script click listener).
     // No need to openPanel() or determine route here.
