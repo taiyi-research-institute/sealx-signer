@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import CryptoJS from 'crypto-js';
-import { mergeUserRecord } from '../src/entries/background/utils/user-record.js';
+import { mergeUserRecord, shouldPersistUser } from '../src/entries/background/utils/user-record.js';
 
 test('creates a new record with pk', () => {
   const rec = mergeUserRecord(null, { userId: 'u1', host: 'a.com', pk: '0xabc' });
@@ -48,4 +48,20 @@ test('is pure: does not mutate the existing record', () => {
   const rec = mergeUserRecord(existing, { pk: '0xnew' });
   assert.equal(existing.pk, '0xold', 'original not mutated');
   assert.equal(rec.pk, '0xnew');
+});
+
+test('shouldPersistUser: create always persists', () => {
+  assert.equal(shouldPersistUser(null, undefined), true);
+  assert.equal(shouldPersistUser(null, {}), true);
+});
+test('shouldPersistUser: existing record with a pk update persists (bind fix)', () => {
+  assert.equal(shouldPersistUser({ pk: '' }, { pk: '0xnew' }), true);
+});
+test('shouldPersistUser: existing record with email/userName update persists', () => {
+  assert.equal(shouldPersistUser({ pk: 'x' }, { email: '' }), true);
+  assert.equal(shouldPersistUser({ pk: 'x' }, { userName: 'n' }), true);
+});
+test('shouldPersistUser: no-op on existing record skips (LOGIN/CONNECT)', () => {
+  assert.equal(shouldPersistUser({ pk: 'x' }, undefined), false);
+  assert.equal(shouldPersistUser({ pk: 'x' }, {}), false);
 });

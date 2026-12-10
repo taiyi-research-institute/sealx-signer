@@ -23,3 +23,16 @@ export const mergeUserRecord = (existing, input = {}) => {
     if (input.userName !== undefined) record.userName = input.userName;
     return record;
 };
+
+/**
+ * Should addUser persist the merged record? Create always persists; an existing record
+ * persists only when a real field update is supplied (mirrors mergeUserRecord's mutations).
+ * @param {any} existing existing record or null/undefined
+ * @param {{pk?: string, email?: string, userName?: string}} [user]
+ * @returns {boolean}
+ */
+export const shouldPersistUser = (existing, user) => {
+    if (!existing) return true;
+    if (!user) return false;
+    return !!user.pk || user.email !== undefined || user.userName !== undefined;
+};

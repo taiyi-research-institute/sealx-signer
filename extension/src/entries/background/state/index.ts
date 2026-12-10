@@ -8,7 +8,7 @@ import {
     onPinSuccess,
     onPinFailure,
 } from "../utils/pin-throttle";
-import { mergeUserRecord } from "../utils/user-record";
+import { mergeUserRecord, shouldPersistUser } from "../utils/user-record";
 
 // Mirrors the JSDoc typedef in utils/pin-throttle.js (which is plain JS for testability).
 interface PinThrottleState {
@@ -779,12 +779,7 @@ export const addUser = async (userId: string, host: string, user?: SealxAccount)
         const existing = await db.getItem<SealxAccount>(key)
         // Key-deriving args go last so a caller's user.userId/user.host can't desync from `key`.
         const record = mergeUserRecord(existing, { ...(user ?? {}), userId, host })
-        const isUpdate = !!user && (
-            !!user.pk ||
-            user.email !== undefined ||
-            user.userName !== undefined
-        )
-        if (!existing || isUpdate) {
+        if (shouldPersistUser(existing, user)) {
             await db.setItem(key, record)
         }
         return record as SealxAccount
