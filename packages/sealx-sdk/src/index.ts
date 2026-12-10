@@ -424,6 +424,7 @@ export const connectSealx = async (
 	// const userId = sealxSigner.account?.userId ?? uId;
 	if (uId && uId != sealxSigner.account?.userId) {
 		sealxSigner.account = {
+			...sealxSigner.account,
 			userId: uId,
 		};
 	}
@@ -531,6 +532,7 @@ export const bindSealx = async (userId?: string | number): Promise<string> => {
 	if (userId && userId != sealxSigner.account?.userId) {
 		// await initSealx(userId)
 		sealxSigner.account = {
+			...sealxSigner.account,
 			userId,
 		};
 	}
@@ -546,7 +548,10 @@ export const bindSealx = async (userId?: string | number): Promise<string> => {
 	if (sealxSigner.account) {
 		try {
 			const res = await messager.send(
-				sealxSigner.account.userId,
+				{
+					userId: sealxSigner.account.userId,
+					host: sealxSigner.session?.host ?? '',
+				},
 				SealxTopic.BIND_PK,
 				CHANNEL_POPUP,
 			);
@@ -557,6 +562,7 @@ export const bindSealx = async (userId?: string | number): Promise<string> => {
 			}
 			sealxSigner.account.newPk = '';
 			sealxSigner.account.pk = res.payload;
+			await sealxSigner.initializeAccount(sealxSigner.account);
 			closeSealx();
 			return res.payload as string;
 		} catch (error) {
@@ -651,6 +657,7 @@ export const signBySealx = async <T = unknown>(
 	if (userId && userId != sealxSigner.account?.userId) {
 		// await initSealx(userId)
 		sealxSigner.account = {
+			...sealxSigner.account,
 			userId,
 		};
 	}
@@ -784,6 +791,7 @@ export const sendSignResponse = async (
 	if (userId && userId != sealxSigner.account?.userId) {
 		// await initSealx(userId)
 		sealxSigner.account = {
+			...sealxSigner.account,
 			userId,
 		};
 	}
