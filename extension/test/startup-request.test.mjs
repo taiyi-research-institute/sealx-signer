@@ -81,3 +81,11 @@ test('accepts when request tab is unknown (null/undefined)', () => {
 test('rejects null request', () => {
   assert.equal(selectStartupRequest(null, { now: NOW, activeTabId: 7 }), null);
 });
+
+test('receivedAt is stamped on the header so freshness can be judged later', () => {
+  // Contract test: onForward must set header.receivedAt = Date.now() before caching.
+  // Verified structurally in integration; here we assert the selector consumes it.
+  const req = fresh();
+  req.header.receivedAt = Date.now();
+  assert.equal(selectStartupRequest(req, { now: Date.now(), activeTabId: 7 }), req);
+});

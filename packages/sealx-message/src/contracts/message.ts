@@ -14,6 +14,7 @@ export type Topic = string
  * @property requestId - Unique identifier for the request.
  * @property sessionId - Identifier for the session associated with the request.
  * @property action - The action to be performed, of type Action.
+ * @property receivedAt - Wall-clock ms timestamp stamped by the background when a request is cached; used to judge freshness on panel startup.
  */
 export interface SealxHeader {
     host: string
@@ -23,6 +24,7 @@ export interface SealxHeader {
     messagerId: string
     tabId?: number
     fullscreen?: boolean
+    receivedAt?: number
 }
 
 export interface SealxTopicEvent<T = Topic> {
