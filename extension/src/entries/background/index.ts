@@ -25,6 +25,7 @@ import { requestCache } from "@src/core/request-cache";
 import { createMemorySigningProvider } from "./signing-providers";
 import { signingFailure, SigningError } from "./signing-errors";
 import { withReceivedAt } from './utils/stamp-request';
+import { checkBindSession } from './utils/bind-guard';
 
 /**
  * Current version of the IndexedDB database schema
@@ -289,9 +290,11 @@ messager.on(SealxTopic.CLOSE, async (request: SealxRequest) => {
 })
 
 messager.on(SealxTopic.BIND_PK, async (request: SealxRequest<{ pk: string, userId: string, host: string }>) => {
-    const userId = request.payload.userId
-    const host = request.payload.host
-    const pk = request.payload.pk
+    const { userId, host, pk } = request.payload
+    const guardErr = checkBindSession(sessionStore.getState().session, request.payload, Date.now())
+    if (guardErr) {
+        return signingFailure(new SigningError(guardErr, 'Session expired or identity mismatch. Please unlock SealX again.'))
+    }
     return await addUser(userId, host, { pk })
 }, MessageChannel.POPUP)
 
