@@ -21,3 +21,17 @@ test('rejects mismatched host or userId', () => {
 test('rejects missing payload identity', () => {
   assert.equal(checkBindSession(session, {}, NOW), 'SESSION_MISMATCH');
 });
+test('fails closed when expire is missing or NaN', () => {
+  assert.equal(checkBindSession({ host: 'a.com', userId: 'u1' }, { host: 'a.com', userId: 'u1' }, NOW), 'SESSION_EXPIRED');
+  assert.equal(checkBindSession({ host: 'a.com', userId: 'u1', expire: NaN }, { host: 'a.com', userId: 'u1' }, NOW), 'SESSION_EXPIRED');
+});
+test('matches numeric payload userId against string session userId', () => {
+  const s = { host: 'a.com', userId: '123', expire: NOW + 60_000 };
+  assert.equal(checkBindSession(s, { host: 'a.com', userId: 123 }, NOW), null);
+});
+test('rejects null payload at the guard boundary', () => {
+  assert.equal(checkBindSession(session, null, NOW), 'SESSION_MISMATCH');
+});
+test('host comparison is exact (case-sensitive)', () => {
+  assert.equal(checkBindSession(session, { host: 'A.com', userId: 'u1' }, NOW), 'SESSION_MISMATCH');
+});

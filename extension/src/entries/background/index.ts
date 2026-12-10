@@ -290,11 +290,11 @@ messager.on(SealxTopic.CLOSE, async (request: SealxRequest) => {
 })
 
 messager.on(SealxTopic.BIND_PK, async (request: SealxRequest<{ pk: string, userId: string, host: string }>) => {
-    const { userId, host, pk } = request.payload
     const guardErr = checkBindSession(sessionStore.getState().session, request.payload, Date.now())
     if (guardErr) {
         return signingFailure(new SigningError(guardErr, 'Session expired or identity mismatch. Please unlock SealX again.'))
     }
+    const { userId, host, pk } = request.payload
     return await addUser(userId, host, { pk })
 }, MessageChannel.POPUP)
 
