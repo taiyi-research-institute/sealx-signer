@@ -8,6 +8,7 @@ import {
     onPinSuccess,
     onPinFailure,
 } from "../utils/pin-throttle";
+import { mergeUserRecord } from "../utils/user-record";
 
 // Mirrors the JSDoc typedef in utils/pin-throttle.js (which is plain JS for testability).
 interface PinThrottleState {
@@ -762,7 +763,10 @@ export const pkHex = async (pin: string, host: string = '', userId: string = '',
 export const userTable = () => dbStorageWrapper('sealx', 'user')
 
 /**
- * Adds or updates a user record in the database
+ * Adds or updates a user record in the database (upsert).
+ * Unlike the previous create-only behavior, this persists pk/email/userName onto
+ * an existing record, so a bind's pk is not silently dropped when the record was
+ * already created by an earlier LOGIN/CONNECT.
  * @param userId - Unique user identifier
  * @param host - Domain host associated with the user
  * @returns Promise resolving to the created/updated SealxAccount
@@ -772,22 +776,10 @@ export const addUser = async (userId: string, host: string, user?: SealxAccount)
     const key = CryptoJS.MD5(`${host}:${userId}`).toString()
     const db = userTable()
     try {
-        let record = await db.getItem<SealxAccount>(key)
-        if (!record) {
-            record = {
-                id: key,
-                host,
-                userId: userId || '',
-                email: '',
-                userName: '',
-                pk: ''
-            } as SealxAccount
-            if (user) {
-                if (user.pk) record.pk = user.pk
-            }
-            await db.setItem(key, record)
-        }
-        return record
+        const existing = await db.getItem<SealxAccount>(key)
+        const record = mergeUserRecord(existing, { userId, host, ...(user ?? {}) })
+        await db.setItem(key, record)
+        return record as SealxAccount
     } finally {
         db.close()
     }
