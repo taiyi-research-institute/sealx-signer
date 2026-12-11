@@ -9,6 +9,7 @@ export type SigningErrorCode =
     | 'AMOUNT_LIMIT_EXCEEDED'
     | 'POLICY_MISMATCH'
     | 'SIGNING_FAILED'
+    | 'AUTH_INVALID'
 
 export class SigningError extends Error {
     readonly code: SigningErrorCode

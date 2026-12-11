@@ -27,6 +27,30 @@ import { signingFailure, SigningError } from "./signing-errors";
 import { withReceivedAt } from './utils/stamp-request';
 import { checkBindSession } from './utils/bind-guard';
 import { createAuthStore } from './utils/auth-store';
+import { verifyRequestAuth } from './utils/verify-request-auth';
+
+// Gray switch: verify + log auth on sensitive handlers, but only reject when true.
+const ENFORCE_AUTH = false
+// requestIds of verified sensitive requests (replay defense). In-memory for now;
+// bounded implicitly by the 60s freshness window (older ids are rejected by skew).
+const authNonceSet = new Set<string>()
+
+const verifySensitiveAuth = async (request: SealxRequest) => {
+    const authErr = await verifyRequestAuth(request, {
+        getSecret: (sid) => createAuthStore(chrome.storage.session).get(sid),
+        getActiveSessionId: async () => sessionStore.getState().session?.sessionId ?? null,
+        now: () => Date.now(),
+        seen: authNonceSet,
+    })
+    if (authErr) {
+        console.warn('[TRACE-AUTH:BG] sensitive request auth failed', {
+            topic: request.topic,
+            code: authErr,
+            enforced: ENFORCE_AUTH,
+        })
+    }
+    return authErr
+}
 
 /**
  * Current version of the IndexedDB database schema
@@ -302,6 +326,10 @@ messager.on(SealxTopic.CLOSE, async (request: SealxRequest) => {
 })
 
 messager.on(SealxTopic.BIND_PK, async (request: SealxRequest<{ pk: string, userId: string, host: string }>) => {
+    const authErr = await verifySensitiveAuth(request)
+    if (authErr && ENFORCE_AUTH) {
+        return signingFailure(new SigningError('AUTH_INVALID', 'Request authentication failed. Please unlock SealX again.'))
+    }
     const guardErr = checkBindSession(sessionStore.getState().session, request.payload, Date.now())
     if (guardErr) {
         return signingFailure(new SigningError(guardErr, 'Session expired or identity mismatch. Please unlock SealX again.'))
@@ -587,6 +615,10 @@ const checkPin = async (pin: string) => {
 
 
 messager.on(SealxTopic.SIGN, async (request: SealxRequest<{ host: string, userId: string, signContent: Eip712Struct }>) => {
+    const authErr = await verifySensitiveAuth(request)
+    if (authErr && ENFORCE_AUTH) {
+        return signingFailure(new SigningError('AUTH_INVALID', 'Request authentication failed. Please unlock SealX again.'))
+    }
     const state = sessionStore.getState()
     state.setHost(request.payload.host)
     state.setUserId(request.payload.userId)
