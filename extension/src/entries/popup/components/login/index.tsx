@@ -11,7 +11,6 @@ import { useSealXNavigate } from '../../hooks/useSealXNavigate';
 import { lockLogin } from '../../state/session';
 import { SealxTopic } from 'sealx-message';
 import type { ReplyFunc } from 'sealx-message';
-import type { SealxSession } from 'sealx-core';
 import { usePinInputMode } from '../../utils/pinInputMode';
 import { useSessionStore } from '@src/core/state';
 import { resolveRequestIdentity } from '@src/providers/panel-identity';
@@ -177,27 +176,25 @@ export default function Login() {
           });
           if (res) {
             loginDoneRef.current = true;
-            // authSecret is memory-only; Task 10 stores it in auth-secret.ts and never persists it.
-            const { authSecret: _authSecret, ...sessionOnly } = res as SealxSession & { authSecret?: string };
-            void _authSecret; // Task 10 will hand this to the memory-only holder.
-            setSession(sessionOnly);
-            messager.session = sessionOnly;
+            // login() strips authSecret at the source (core/background); res is secret-free.
+            setSession(res);
+            messager.session = res;
             // 仅 CONNECT/LOGIN topic 才 reply session 给 Background
             // SIGN/BIND_PK 的 reply 留给业务组件（task-home / bind-pubkey），携带最终结果
             if (request.topic === SealxTopic.CONNECT || request.topic === SealxTopic.LOGIN) {
               reply.current?.({
-                session: sessionOnly,
+                session: res,
                 account: {
-                  userId: sessionOnly.userId,
-                  host: sessionOnly.host,
-                  pk: sessionOnly.pk,
+                  userId: res.userId,
+                  host: res.host,
+                  pk: res.pk,
                 },
               } as never);
             }
             console.warn(`[TRACE-CONNECT:LOGIN] reply sent #${loginCallIndex}`, {
-              sessionUserId: sessionOnly.userId,
-              sessionHost: sessionOnly.host,
-              sessionPk: sessionOnly.pk,
+              sessionUserId: res.userId,
+              sessionHost: res.host,
+              sessionPk: res.pk,
             });
             // Show logging-in animation — navigation deferred to animation-end effect
             loginAnimatingRef.current = true;

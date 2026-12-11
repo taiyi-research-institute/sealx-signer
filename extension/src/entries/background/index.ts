@@ -168,7 +168,8 @@ messager.on(SealxTopic.CONNECT, async (request: SealxRequest<{ userId: string, t
                 }
             )
             console.warn('[TRACE-CONNECT:BG] panel response', {
-                resPayload: res?.payload,
+                // Only non-secret projections — never log the raw payload (latent secret sink).
+                hasSession: !!(res?.payload as any)?.session,
                 resSessionUserId: (res?.payload as any)?.session?.userId,
                 resSessionHost: (res?.payload as any)?.session?.host,
                 resAccountUserId: (res?.payload as any)?.account?.userId,

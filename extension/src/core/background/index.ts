@@ -2,6 +2,8 @@ import { MessageChannel, SealxTopic } from "sealx-message"
 import messager from "../messager"
 import CryptoJS from "crypto-js"
 import type { Eip712Struct, SealxSession } from "sealx-core"
+import { setAuthSecret } from '@src/entries/popup/state/auth-secret'
+import { stripAuthSecret } from '../state/auth-secret-util.js'
 
 // Historical (pre-rotation) pepper. This value is PUBLIC: it was committed to git
 // history and MUST be shipped inside the extension so records written under it can
@@ -138,11 +140,18 @@ export const migrateSessionKey = async (pin: string): Promise<void> => {
  * @returns Promise resolving when login is complete
  */
 export const login = async (pin: string, userId: string = '', host: string = ''): Promise<SealxSession> => {
-    return await sendMessage<SealxSession>({
+    const res = await sendMessage<SealxSession & { authSecret?: string }>({
         pin: hashPin(pin),
         userId,
         host
     }, SealxTopic.LOGIN)
+    // Split at the source: every caller gets a secret-free session, and the secret
+    // goes to the in-memory holder only (never persisted, never returned to callers).
+    const { session: sessionOnly, authSecret } = stripAuthSecret(res)
+    if (authSecret) {
+        setAuthSecret(authSecret)
+    }
+    return sessionOnly as SealxSession
 }
 
 /**

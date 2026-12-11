@@ -67,6 +67,7 @@ export default function Initialize() {
                         const res = await initializeSealx(value);
                         if (res) {
                             // setAddress(res);
+                            // login() strips authSecret at the source (core/background); res1 is secret-free.
                             const res1 = await login(
                                 value,
                                 userId,
