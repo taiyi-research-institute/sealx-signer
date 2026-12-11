@@ -462,7 +462,7 @@ const onApproval = async (
           signContent.signContent,
         )) as { signature: string; errorCode?: string } | null;
         if (!res?.signature) {
-          if ((res as any)?.errorCode === 'SESSION_EXPIRED') {
+          if ((res as any)?.errorCode === 'SESSION_EXPIRED' || (res as any)?.errorCode === 'AUTH_INVALID') {
             props.setSigning?.(false);
             props.onSessionExpired?.();
             return;
@@ -486,7 +486,7 @@ const onApproval = async (
         props.signContent,
       )) as { signature: string; errorCode?: string } | null;
       if (!res?.signature) {
-        if ((res as any)?.errorCode === 'SESSION_EXPIRED') {
+        if ((res as any)?.errorCode === 'SESSION_EXPIRED' || (res as any)?.errorCode === 'AUTH_INVALID') {
           props.setSigning?.(false);
           props.onSessionExpired?.();
           return;

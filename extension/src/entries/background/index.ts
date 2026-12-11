@@ -28,20 +28,37 @@ import { withReceivedAt } from './utils/stamp-request';
 import { checkBindSession } from './utils/bind-guard';
 import { createAuthStore } from './utils/auth-store';
 import { verifyRequestAuth } from './utils/verify-request-auth';
+import { createNonceStore } from './utils/nonce-store';
 
 // Gray switch: verify + log auth on sensitive handlers, but only reject when true.
-const ENFORCE_AUTH = false
-// requestIds of verified sensitive requests (replay defense). In-memory for now;
-// bounded implicitly by the 60s freshness window (older ids are rejected by skew).
-const authNonceSet = new Set<string>()
+// TODO(security): flip to true (and set VITE_ENFORCE_AUTH=true) only after ENFORCE_AUTH
+// soak confirms panel signing across all flows.
+const ENFORCE_AUTH = import.meta.env.VITE_ENFORCE_AUTH === 'true'
+// Deliberate decision: side-panel reopen ⇒ re-auth. We do NOT PIN-less auto-reissue the
+// session auth secret, because that would let a malicious page re-derive a signing secret.
+// Durable anti-replay store: persisted in chrome.storage.session so nonces survive an MV3
+// SW restart (a captured request can't be replayed within the 60s window across lifetimes).
+const nonceStore = createNonceStore(chrome.storage.session)
 
 const verifySensitiveAuth = async (request: SealxRequest) => {
+    const now = Date.now()
+    // Hydrate the Set from durable storage so a nonce recorded by a prior SW lifetime
+    // still blocks a replay. verifyAuthSignature consumes this as its Set<string> contract.
+    const seen = await nonceStore.asSet(now)
     const authErr = await verifyRequestAuth(request, {
         getSecret: (sid) => createAuthStore(chrome.storage.session).get(sid),
         getActiveSessionId: async () => sessionStore.getState().session?.sessionId ?? null,
-        now: () => Date.now(),
-        seen: authNonceSet,
+        now: () => now,
+        seen,
     })
+    if (!authErr) {
+        // Authoritative durable record. (verifyAuthSignature also added the id to the
+        // in-memory `seen` above; that copy is ephemeral — this persisted add is what
+        // survives a SW restart. Frontend is single-threaded, so the await ordering
+        // provides replay defense without an explicit lock.)
+        const auth = request.header?._auth
+        await nonceStore.add(auth?.requestId, auth?.issuedAt, now)
+    }
     if (authErr) {
         console.warn('[TRACE-AUTH:BG] sensitive request auth failed', {
             topic: request.topic,
