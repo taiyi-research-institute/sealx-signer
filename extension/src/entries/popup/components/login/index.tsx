@@ -71,16 +71,16 @@ export default function Login() {
       reply.current = request.reply ?? null;
       const identity = resolveRequestIdentity(request);
       if (!userId && identity.userId) {
-        console.warn(
-          '[TRACE-CONNECT:LOGIN] WARNING: no userId in context for LOGIN/CONNECT/BIND_PK/SIGN topic',
+        console.debug(
+          '[TRACE-CONNECT:LOGIN] inferred userId from request identity',
           request,
           identity.userId,
         );
         setUserId(identity.userId);
       }
       if (!activeTabHost && identity.host) {
-        console.warn(
-          '[TRACE-CONNECT:LOGIN] WARNING: no activeTabHost in context for LOGIN/CONNECT/BIND_PK/SIGN topic',
+        console.debug(
+          '[TRACE-CONNECT:LOGIN] inferred activeTabHost from request identity',
           request,
           identity.host,
         );

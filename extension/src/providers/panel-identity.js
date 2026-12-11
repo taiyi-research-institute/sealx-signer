@@ -8,8 +8,10 @@ export const resolveRequestIdentity = (req) => {
     const p = req?.payload;
     const fromPayload = (p && typeof p === 'object') ? { userId: p.userId, host: p.host } : {};
     const header = req?.header ?? {};
+    // `||` is intentional: an empty-string payload userId must fall back to the header.
+    const rawUserId = fromPayload.userId || header.userId;
     return {
-        userId: fromPayload.userId || header.userId || '',
+        userId: rawUserId == null ? '' : String(rawUserId),
         host: fromPayload.host || header.host || '',
     };
 };

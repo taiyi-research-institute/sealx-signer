@@ -27,9 +27,11 @@ interface RequestContextProps {
 }
 
 /**
- * Startup-only check: a session may start the panel if it exists and is unexpired.
- * Request-identity matching is handled by `isSessionMatch` at the routing sites.
- * (Task 8 will make the startup paths request-identity aware.)
+ * Startup-only expiry gate: a session may start the panel if it exists and is unexpired.
+ * - Restored-request site (~527) is only a coarse expiry gate; its routing decision is
+ *   then identity-checked via `getTargetRoute` → `isSessionMatch`.
+ * - No-request site (~553) is the only truly expiry-only startup check (a cross-host
+ *   session collapses to null there after `setHost`).
  */
 const isSessionValid = (session: SealxSession | null): boolean =>
   !!session && session.expire > Date.now();
