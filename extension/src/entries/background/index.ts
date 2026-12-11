@@ -131,8 +131,7 @@ messager.on(SealxTopic.CONNECT, async (request: SealxRequest<{ userId: string, t
         state.session.host === host &&
         getSessionPrivateKey(host, userId)
     ) {
-        const authSecret = await createAuthStore(chrome.storage.session).issue(state.session.sessionId)
-        return { session: state.session, account: user, authSecret }
+        return { session: state.session, account: user }
     } else {
         clearSessionFor(host, userId)
         await requestCache.set(withReceivedAt(request, Date.now()))
@@ -170,12 +169,8 @@ messager.on(SealxTopic.CONNECT, async (request: SealxRequest<{ userId: string, t
             })
             await getUser(userId, host)
             // 直接返回 res.payload（面板路径的 payload 形如 { session, account }）。
-            // 若携带会话，则补发该会话的 authSecret，供面板后续签名敏感请求。
-            const panelSessionId = (res?.payload as any)?.session?.sessionId
-            const authSecret = panelSessionId
-                ? await createAuthStore(chrome.storage.session).issue(panelSessionId)
-                : undefined
-            return authSecret ? { ...res.payload, authSecret } : res.payload
+            // 注意：绝不在此回传会话密钥 —— CONNECT 的回复会回到发起请求的网页/SDK。
+            return res.payload
         } catch (error) {
             console.error('Panel connection failed:', error)
             throw error
