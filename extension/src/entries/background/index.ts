@@ -25,7 +25,7 @@ import { requestCache } from "@src/core/request-cache";
 import { createMemorySigningProvider } from "./signing-providers";
 import { signingFailure, SigningError } from "./signing-errors";
 import { withReceivedAt } from './utils/stamp-request';
-import { checkBindSession } from './utils/bind-guard';
+import { checkBindSession, checkSignSession } from './utils/bind-guard';
 import { createAuthStore } from './utils/auth-store';
 import { verifyRequestAuth } from './utils/verify-request-auth';
 import { createNonceStore } from './utils/nonce-store';
@@ -649,20 +649,21 @@ messager.on(SealxTopic.SIGN, async (request: SealxRequest<{ host: string, userId
     if (authErr && ENFORCE_AUTH) {
         return signingFailure(new SigningError('AUTH_INVALID', 'Request authentication failed. Please unlock SealX again.'))
     }
-    const state = sessionStore.getState()
-    state.setHost(request.payload.host)
-    state.setUserId(request.payload.userId)
-    const session = state.session
-    if (!session) {
-        return signingFailure(new SigningError('SESSION_EXPIRED', 'Session expired. Please unlock SealX again.'))
-    }
     const now = Date.now()
     const requestHost = request.payload.host ?? ''
     const requestUserId = request.payload.userId ?? ''
-    if (session.expire <= now || session.host !== requestHost || session.userId !== requestUserId) {
-        clearSessionFor(session.host ?? '', session.userId ?? '')
-        return signingFailure(new SigningError('SESSION_EXPIRED', 'Session expired. Please unlock SealX again.'))
+    const session = sessionStore.getState().session
+    // Validate BEFORE touching any identity state so a forged/mismatched request cannot
+    // mutate host/userId (which would affect routing, other requests, or the session map).
+    const guardErr = checkSignSession(session, request.payload, now)
+    if (guardErr) {
+        if (session) clearSessionFor(session.host ?? '', session.userId ?? '')
+        return signingFailure(new SigningError(guardErr, 'Session expired or identity mismatch. Please unlock SealX again.'))
     }
+    // Only now, with the request identity proven to match the live session, sync the display slots.
+    const state = sessionStore.getState()
+    state.setHost(requestHost)
+    state.setUserId(requestUserId)
     const pk = getSessionPrivateKey(requestHost, requestUserId)
     const signingProvider = createMemorySigningProvider(pk)
     if (!signingProvider) {
