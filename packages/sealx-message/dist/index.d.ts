@@ -9,6 +9,7 @@ type Topic = string;
  * @property requestId - Unique identifier for the request.
  * @property sessionId - Identifier for the session associated with the request.
  * @property action - The action to be performed, of type Action.
+ * @property receivedAt - Wall-clock ms timestamp stamped by the background when a request is cached; used to judge freshness on panel startup.
  */
 interface SealxHeader {
     host: string;
@@ -18,6 +19,14 @@ interface SealxHeader {
     messagerId: string;
     tabId?: number;
     fullscreen?: boolean;
+    receivedAt?: number;
+    /** HMAC auth envelope for panel-originated sensitive requests (SIGN/BIND_PK). */
+    _auth?: {
+        sessionId: string;
+        issuedAt: number;
+        requestId: string;
+        sig: string;
+    };
 }
 interface SealxTopicEvent<T = Topic> {
     topic: T;
@@ -145,6 +154,8 @@ declare enum SealxTopic {
     CHECK_SESSION_EXPIRED = "check-session-expired",
     /** Verify the provided PIN code */
     CHECK_PIN = "check-pin",
+    /** Migrate a PIN-keyed private-key record from the legacy pepper to the current one */
+    KEY_MIGRATE = "key-migrate",
     /** Initialize the SealX service */
     INITIALIZE = "initialize",
     GET_SCREEN_OFF_TIMER = "get-screen-off-timer",
@@ -861,7 +872,7 @@ declare class MessagerManager {
      *          The appropriate messager instance
      * @throws {Error} If the environment is not supported
      */
-    static getMessager(): ContentMessager | ExtensionMessager | BackgroundMessager | WindowMessager;
+    static getMessager(): ExtensionMessager | ContentMessager | BackgroundMessager | WindowMessager;
 }
 
 /**
@@ -869,6 +880,23 @@ declare class MessagerManager {
  * @param messager - The messaging interface used to communicate with the extension
  */
 declare const checkSealxSignerActive: (messager: Messager) => void;
+
+interface RequestCacheStorage {
+    get<T = unknown>(key: string): Promise<T | null>;
+    set<T = unknown>(key: string, value: T): Promise<void>;
+    remove(key: string): Promise<void>;
+}
+interface RequestCacheOptions {
+    key?: string;
+}
+declare const DEFAULT_REQUEST_CACHE_KEY = "sealx-current-request";
+declare const createRequestCache: (storage: RequestCacheStorage, options?: RequestCacheOptions) => {
+    set: (request: SealxRequest) => Promise<void>;
+    get: () => Promise<SealxRequest<any, SealxTopic, never> | null>;
+    consume: () => Promise<SealxRequest<any, SealxTopic, never> | null>;
+    clear: () => Promise<void>;
+};
+type RequestCache = ReturnType<typeof createRequestCache>;
 
 /**
  * Message Channel — lightweight abstraction over chrome.runtime.Port
@@ -932,5 +960,5 @@ declare class ChannelManager {
     static accept(name: string, handler: (channel: Channel) => void): void;
 }
 
-export { BackgroundMessager, Channel, ChannelManager, ContentMessager, ExtensionMessager, MessageChannel, MessagerManager, SealxTopic, TOPIC_PREFIX, WindowMessager, checkSealxSignerActive };
-export type { ConnectionRequest, ConnectionRequestMessage, ConnectionResponseMessage, ConnectionSession, DelSignRequest, DisconnectRequest, LocateElementMessage, MessageAfterSendHook, MessageBeforeSendHook, MessageHandle, MessageListener, MessageReply, MessageSend, MessageSendStream, Messager, OffMessageListener, ReplyFunc, SealxHeader, SealxRequest, SealxTopicEvent, SignRequest, SignResponseMessage, SignResult, SignTask, SignTaskMessage, Topic };
+export { BackgroundMessager, Channel, ChannelManager, ContentMessager, DEFAULT_REQUEST_CACHE_KEY, ExtensionMessager, MessageChannel, MessagerManager, SealxTopic, TOPIC_PREFIX, WindowMessager, checkSealxSignerActive, createRequestCache };
+export type { ConnectionRequest, ConnectionRequestMessage, ConnectionResponseMessage, ConnectionSession, DelSignRequest, DisconnectRequest, LocateElementMessage, MessageAfterSendHook, MessageBeforeSendHook, MessageHandle, MessageListener, MessageReply, MessageSend, MessageSendStream, Messager, OffMessageListener, ReplyFunc, RequestCache, RequestCacheOptions, RequestCacheStorage, SealxHeader, SealxRequest, SealxTopicEvent, SignRequest, SignResponseMessage, SignResult, SignTask, SignTaskMessage, Topic };

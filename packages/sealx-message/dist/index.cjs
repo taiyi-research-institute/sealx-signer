@@ -42,6 +42,8 @@ exports.SealxTopic = void 0;
     SealxTopic["CHECK_SESSION_EXPIRED"] = "check-session-expired";
     /** Verify the provided PIN code */
     SealxTopic["CHECK_PIN"] = "check-pin";
+    /** Migrate a PIN-keyed private-key record from the legacy pepper to the current one */
+    SealxTopic["KEY_MIGRATE"] = "key-migrate";
     /** Initialize the SealX service */
     SealxTopic["INITIALIZE"] = "initialize";
     SealxTopic["GET_SCREEN_OFF_TIMER"] = "get-screen-off-timer";
@@ -8842,6 +8844,33 @@ const checkSealxSignerActive = (messager) => {
     }
 };
 
+const DEFAULT_REQUEST_CACHE_KEY = 'sealx-current-request';
+const createRequestCache = (storage, options = {}) => {
+    const key = options.key ?? DEFAULT_REQUEST_CACHE_KEY;
+    let memoryRequest = null;
+    return {
+        set: async (request) => {
+            memoryRequest = request;
+            await storage.set(key, request);
+        },
+        get: async () => {
+            if (memoryRequest)
+                return memoryRequest;
+            return await storage.get(key);
+        },
+        consume: async () => {
+            const request = await storage.get(key) ?? memoryRequest;
+            memoryRequest = null;
+            await storage.remove(key);
+            return request;
+        },
+        clear: async () => {
+            memoryRequest = null;
+            await storage.remove(key);
+        },
+    };
+};
+
 /**
  * Message Channel — lightweight abstraction over chrome.runtime.Port
  * for persistent, bidirectional message-passing between extension contexts.
@@ -8953,9 +8982,11 @@ exports.BackgroundMessager = BackgroundMessager;
 exports.Channel = Channel;
 exports.ChannelManager = ChannelManager;
 exports.ContentMessager = ContentMessager;
+exports.DEFAULT_REQUEST_CACHE_KEY = DEFAULT_REQUEST_CACHE_KEY;
 exports.ExtensionMessager = ExtensionMessager;
 exports.MessagerManager = MessagerManager;
 exports.TOPIC_PREFIX = TOPIC_PREFIX;
 exports.WindowMessager = WindowMessager;
 exports.checkSealxSignerActive = checkSealxSignerActive;
+exports.createRequestCache = createRequestCache;
 //# sourceMappingURL=index.cjs.map
