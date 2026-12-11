@@ -9,6 +9,7 @@ import {
     onPinFailure,
 } from "../utils/pin-throttle";
 import { mergeUserRecord, shouldPersistUser } from "../utils/user-record";
+import { createAuthStore } from "../utils/auth-store";
 
 // Mirrors the JSDoc typedef in utils/pin-throttle.js (which is plain JS for testability).
 interface PinThrottleState {
@@ -740,6 +741,9 @@ export const generateSession = async (pin: string, host: string = '', userId: st
     }
 
     setSession(session)
+    // Issue the per-session auth secret now so it always exists for the session's
+    // lifetime. Handlers attach it to their replies; it is never stored on the session.
+    await createAuthStore(chrome.storage.session).issue(sessionId)
     return session
 }
 

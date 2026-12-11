@@ -26,6 +26,7 @@ import { createMemorySigningProvider } from "./signing-providers";
 import { signingFailure, SigningError } from "./signing-errors";
 import { withReceivedAt } from './utils/stamp-request';
 import { checkBindSession } from './utils/bind-guard';
+import { createAuthStore } from './utils/auth-store';
 
 /**
  * Current version of the IndexedDB database schema
@@ -69,6 +70,7 @@ chrome.runtime.onInstalled.addListener((details) => {
         }
         initializeSealxInfo()
     })
+    revokeAllSessionSecrets()
     sessionStore.getState().clearAllSession()
     clearAllSessionRuntimeState()
     if (details.reason === 'install') {
@@ -129,7 +131,8 @@ messager.on(SealxTopic.CONNECT, async (request: SealxRequest<{ userId: string, t
         state.session.host === host &&
         getSessionPrivateKey(host, userId)
     ) {
-        return { session: state.session, account: user }
+        const authSecret = await createAuthStore(chrome.storage.session).issue(state.session.sessionId)
+        return { session: state.session, account: user, authSecret }
     } else {
         clearSessionFor(host, userId)
         await requestCache.set(withReceivedAt(request, Date.now()))
@@ -166,8 +169,13 @@ messager.on(SealxTopic.CONNECT, async (request: SealxRequest<{ userId: string, t
                 resAccountHost: (res?.payload as any)?.account?.host,
             })
             await getUser(userId, host)
-            // 直接返回 res.payload
-            return res.payload
+            // 直接返回 res.payload（面板路径的 payload 形如 { session, account }）。
+            // 若携带会话，则补发该会话的 authSecret，供面板后续签名敏感请求。
+            const panelSessionId = (res?.payload as any)?.session?.sessionId
+            const authSecret = panelSessionId
+                ? await createAuthStore(chrome.storage.session).issue(panelSessionId)
+                : undefined
+            return authSecret ? { ...res.payload, authSecret } : res.payload
         } catch (error) {
             console.error('Panel connection failed:', error)
             throw error
@@ -263,6 +271,7 @@ chrome.runtime.onMessage.addListener((message: Record<string, unknown>, _sender)
         if (host || userId) {
             clearSessionFor(host, userId)
         } else {
+            revokeAllSessionSecrets()
             sessionStore.getState().clearAllSession()
             clearAllSessionRuntimeState()
         }
@@ -300,6 +309,7 @@ messager.on(SealxTopic.BIND_PK, async (request: SealxRequest<{ pk: string, userI
 
 messager.on(SealxTopic.RESET_PIN, async (request: SealxRequest<{ address: string, old: string, pin: string }>) => {
     const res = await resetSealxPin(request.payload.address, request.payload.old, request.payload.pin)
+    revokeAllSessionSecrets()
     sessionStore.getState().clearAllSession()
     clearAllSessionRuntimeState()
     return res?.address
@@ -383,12 +393,14 @@ messager.on(SealxTopic.LOGIN, async (request: SealxRequest<{ userId?: string, ho
         await addUser(request.payload.userId, request.payload.host)
     }
     const session = await generateSession(request.payload.pin, request.payload.host ?? '', request.payload.userId ?? '')
+    const authSecret = await createAuthStore(chrome.storage.session).issue(session.sessionId)
     console.warn('[TRACE-CONNECT:BG] LOGIN session generated', {
         sessionUserId: session.userId,
         sessionHost: session.host,
         sessionId: session.sessionId,
+        hasAuthSecret: !!authSecret,
     })
-    return session
+    return { ...session, authSecret }
 })
 
 messager.on(SealxTopic.IMPORT_KEY, async (request: SealxRequest<{
@@ -411,6 +423,7 @@ messager.on(SealxTopic.IMPORT_KEY, async (request: SealxRequest<{
         }
         cachedAddress = res.address
         const state = sessionStore.getState()
+        revokeAllSessionSecrets()
         state.clearAllSession()
         clearAllSessionRuntimeState()
         return res.address
@@ -478,6 +491,8 @@ const checkSessionExpire = async (userId: string = '', host: string = '') => {
     if (isExpired) {
         delete state.sessionMap[key]
         clearSessionRuntimeState(host, userId, session.capabilityId)
+        // Revoke the session's auth secret so it can no longer authenticate requests.
+        await createAuthStore(chrome.storage.session).revoke(session.sessionId).catch(() => {})
 
         // If this is the current session, clear it
         if (state.session && state.session.sessionId === session.sessionId) {
@@ -491,6 +506,14 @@ const checkSessionExpire = async (userId: string = '', host: string = '') => {
 const clearSessionFor = (host: string = '', userId: string = '') => {
     const state = sessionStore.getState()
     const key = sessionKey(host, userId)
+    const mapSession = state.sessionMap[key]
+    const currentMatches = state.session && state.session.host === host && state.session.userId === userId
+    const sessionId = mapSession?.sessionId ?? (currentMatches ? state.session?.sessionId : undefined)
+    // Capture the sessionId before the map entry is dropped, then revoke its auth secret.
+    // Fire-and-forget: this function is sync and called from sync control flow.
+    if (sessionId) {
+        createAuthStore(chrome.storage.session).revoke(sessionId).catch(() => {})
+    }
     delete state.sessionMap[key]
     const capabilityId = state.session?.host === host && state.session?.userId === userId
         ? state.session.capabilityId
@@ -506,6 +529,23 @@ const clearSessionFor = (host: string = '', userId: string = '') => {
 }
 
 let cachedAddress: string = ''
+
+/**
+ * Revokes the auth secret for every session about to be torn down in a full reset.
+ * Must be called BEFORE clearAllSession() wipes the sessionMap (the ids live there).
+ * Fire-and-forget: callers are sync teardown paths.
+ */
+const revokeAllSessionSecrets = () => {
+    const state = sessionStore.getState()
+    const ids = new Set<string>()
+    for (const s of Object.values(state.sessionMap ?? {})) {
+        if (s?.sessionId) ids.add(s.sessionId)
+    }
+    if (state.session?.sessionId) ids.add(state.session.sessionId)
+    for (const id of ids) {
+        createAuthStore(chrome.storage.session).revoke(id).catch(() => {})
+    }
+}
 /**
  * Checks if extension has been initialized
  * @returns Promise resolving to the wallet address if initialized, empty string otherwise

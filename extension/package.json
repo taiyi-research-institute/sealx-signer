@@ -13,7 +13,7 @@
         "dev:chrome": "nodemon --config nodemon/chrome.json",
         "dev:firefox": "nodemon --config nodemon/firefox.json",
         "lint": "eslint .",
-        "test": "node --test test/kdf-migration.test.mjs test/pin-throttle.test.mjs test/auth-verify.test.mjs test/startup-request.test.mjs test/user-record.test.mjs test/bind-handler-guard.test.mjs test/panel-identity.test.mjs",
+        "test": "node --test test/kdf-migration.test.mjs test/pin-throttle.test.mjs test/auth-verify.test.mjs test/startup-request.test.mjs test/user-record.test.mjs test/bind-handler-guard.test.mjs test/panel-identity.test.mjs test/auth-store.test.mjs",
         "preview": "vite preview",
         "extension:dev": "node ../scripts/chrome-extension-dev.js",
         "extension:build": "npm run build && node ../scripts/chrome-extension-publish.js",
