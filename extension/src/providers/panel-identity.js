@@ -27,3 +27,19 @@ export const isSessionMatch = (session, identity, now) => {
     if (!identity?.userId || !identity?.host) return false;
     return session.host === identity.host && String(session.userId) === String(identity.userId);
 };
+
+/**
+ * Resolve the identity a BIND/PK panel request is for. Order of precedence:
+ * request payload -> request header -> local session -> ''. After a cached-request
+ * restore the header is often empty, so the session is the final fallback.
+ * @param {any} req SealxRequest (may be partial)
+ * @param {{userId?: string|number, host?: string} | null} session
+ * @returns {{userId: string, host: string}}
+ */
+export const resolveBindIdentity = (req, session) => {
+    const id = resolveRequestIdentity(req);
+    return {
+        userId: id.userId || (session?.userId == null ? '' : String(session.userId)) || '',
+        host: id.host || session?.host || '',
+    };
+};

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveRequestIdentity, isSessionMatch } from '../src/providers/panel-identity.js';
+import { resolveRequestIdentity, isSessionMatch, resolveBindIdentity } from '../src/providers/panel-identity.js';
 
 test('resolves identity from payload first, then header', () => {
   const req = { payload: { userId: 'p', host: 'p.com' }, header: { userId: 'h', host: 'h.com' } };
@@ -34,4 +34,35 @@ test('resolveRequestIdentity empty-string payload fields fall back to header', (
 test('resolveRequestIdentity returns numeric payload userId as a string', () => {
   const req = { payload: { userId: 42, host: 'a.com' } };
   assert.deepEqual(resolveRequestIdentity(req), { userId: '42', host: 'a.com' });
+});
+test('bind page identity: payload beats header beats session', () => {
+  assert.deepEqual(
+    resolveBindIdentity({ payload: { userId: 'p', host: 'p.com' }, header: { userId: 'h', host: 'h.com' } }, { userId: 's', host: 's.com' }),
+    { userId: 'p', host: 'p.com' },
+  );
+});
+test('bind page identity: falls back to session when payload AND header are missing', () => {
+  assert.deepEqual(
+    resolveBindIdentity({ payload: undefined, header: undefined }, { userId: 's', host: 's.com' }),
+    { userId: 's', host: 's.com' },
+  );
+  assert.deepEqual(
+    resolveBindIdentity({ payload: {}, header: { userId: '', host: '' } }, { userId: 's', host: 's.com' }),
+    { userId: 's', host: 's.com' },
+  );
+});
+test('bind page identity: falls back to header when payload is empty but header present', () => {
+  assert.deepEqual(
+    resolveBindIdentity({ payload: {}, header: { userId: 'h', host: 'h.com' } }, { userId: 's', host: 's.com' }),
+    { userId: 'h', host: 'h.com' },
+  );
+});
+test('bind page identity: missing session and request yields empty identity', () => {
+  assert.deepEqual(resolveBindIdentity(undefined, null), { userId: '', host: '' });
+});
+test('bind page identity: coerces numeric session userId to string', () => {
+  assert.deepEqual(
+    resolveBindIdentity({ payload: undefined, header: undefined }, { userId: 7, host: 's.com' }),
+    { userId: '7', host: 's.com' },
+  );
 });

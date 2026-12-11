@@ -1,17 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-// import { useSealXNavigate } from "../../hooks/useSealXNavigate"
 import { useGlobalContext } from "@src/hooks/useGlobalContext"
 import AddressCardIcon from '@assets/svg/address-card.svg?react'
 import { useRequestContext } from "@src/hooks/useRequestContextHook"
 import { useSessionStore } from '@src/core/state';
 import { bindKey, closeWindow } from "@src/core/background"
-import { SealxTopic, type ReplyFunc } from "sealx-message"
 import messager from "@src/core/messager"
+// panel-identity is plain ESM shipped without a .d.ts (same TS7016 baseline as the
+// login page and RequestContextProvider importers); suppression is scoped to this line.
+// @ts-expect-error -- no declaration file for the plain-JS provider module
+import { resolveBindIdentity } from "@src/providers/panel-identity"
 import Button from "@src/components/button"
 
 const BIND_OVERLAY_DISMISS_MS = 800;
 
-const BindOverlay = ({ onClose }: { onClose: () => void }) => (
+// The background BIND_PK handler returns a SigningFailure object (not an account)
+// when its session/auth guard fails; this page must turn that into an error reply.
+type BindFailure = { error?: string; errorCode?: string };
+
+const BindOverlay = () => (
     <div className='fixed inset-0 bg-[#101820]/82 flex items-center justify-center z-50' role="alert" aria-busy="true" aria-live="polite">
         <div className="flex flex-col items-center rounded-[16px] bg-white px-6 py-5 shadow-[var(--sx-shadow-raised)]">
             <div className="animate-spin rounded-full h-12 w-12 border-[3px] border-[var(--sx-brand)]/30 border-t-[var(--sx-brand)] mb-4"></div>
@@ -23,15 +29,10 @@ const BindOverlay = ({ onClose }: { onClose: () => void }) => (
 export const BindPubKey = () => {
     const { address } = useGlobalContext()
     const { request } = useRequestContext()
-    const reply = useRef<ReplyFunc>(null)
     const [signing, setSigning] = useState(false)
     const dismissTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-    useEffect(() => {
-        if (request.topic === SealxTopic.BIND_PK) {
-            reply.current = request.reply ?? null
-        }
-    }, [request])
+    // Guard so every code path replies to the SDK exactly once.
+    const repliedRef = useRef(false)
 
     useEffect(() => {
         return () => {
@@ -41,25 +42,73 @@ export const BindPubKey = () => {
         }
     }, [])
 
+    const clearDismissTimeout = useCallback(() => {
+        if (dismissTimeoutRef.current) {
+            clearTimeout(dismissTimeoutRef.current)
+            dismissTimeoutRef.current = null
+        }
+    }, [])
+
+    const replySuccess = useCallback((pk: string) => {
+        if (repliedRef.current) return
+        repliedRef.current = true
+        messager.reply(pk, request)
+    }, [request])
+
+    const replyFailure = useCallback((error: unknown) => {
+        if (repliedRef.current) return
+        repliedRef.current = true
+        messager.replyError(error, request)
+    }, [request])
+
     const onSubmit = useCallback(async () => {
-        if (!request.header.userId || !request.header.host) {
-            throw new Error('Connection lose')
+        // Resolve identity from payload → header → session. After a cached-request
+        // restore the header is often empty, so a bare request.header read would
+        // wrongly report "Connection lose".
+        const session = useSessionStore.getState().session
+        const { userId, host } = resolveBindIdentity(request, session)
+        if (!userId || !host) {
+            setSigning(false)
+            replyFailure(new Error('Account identity missing'))
+            return
         }
         setSigning(true)
+        let succeeded = false
         try {
-            await bindKey(request.header.userId, request.header.host, address)
-            const currentSession = useSessionStore.getState().session
-            if (currentSession) messager.session = currentSession
-            reply.current?.(address as never)
-            messager.reply(address, request)
+            const result = await bindKey(userId, host, address) as unknown as string | BindFailure | null
+            if (session) messager.session = session
+            const failure = result as BindFailure | null | undefined
+            // A guard failure comes back as { signature:'', address:'', error, errorCode }
+            // on a normal (non-rejected) reply, so inspect the result explicitly.
+            if (!result || (failure && typeof failure.errorCode === 'string')) {
+                replyFailure(new Error(failure?.error || failure?.errorCode || 'Binding failed'))
+                return
+            }
+            replySuccess(address)
+            succeeded = true
+        } catch (e) {
+            replyFailure(e)
         } finally {
-            dismissTimeoutRef.current = setTimeout(() => {
-                dismissTimeoutRef.current = null
+            if (succeeded) {
+                // Keep the overlay up briefly, then close the panel.
+                dismissTimeoutRef.current = setTimeout(() => {
+                    dismissTimeoutRef.current = null
+                    setSigning(false)
+                    closeWindow()
+                }, BIND_OVERLAY_DISMISS_MS)
+            } else {
+                // Error path: clear the overlay and any dangling timer; reply already sent.
+                clearDismissTimeout()
                 setSigning(false)
-                closeWindow()
-            }, BIND_OVERLAY_DISMISS_MS)
+            }
         }
-    }, [address, request])
+    }, [address, request, replySuccess, replyFailure, clearDismissTimeout])
+
+    const onCancel = useCallback(() => {
+        // Reject the SDK's bindSealx immediately instead of leaving it hanging.
+        replyFailure(new Error('cancelled'))
+        closeWindow()
+    }, [replyFailure])
 
     return (
         <div className='key-manage-page'>
@@ -75,7 +124,7 @@ export const BindPubKey = () => {
                 </div>
 
                 <div className='key-action-grid'>
-                    <Button variant='secondary' onClick={() => closeWindow()}>
+                    <Button variant='secondary' onClick={onCancel}>
                         Cancel
                     </Button>
                     <Button variant='primary' onClick={onSubmit} disabled={signing} loading={signing}>
@@ -84,7 +133,7 @@ export const BindPubKey = () => {
                 </div>
             </section>
 
-            {signing && <BindOverlay onClose={() => setSigning(false)} />}
+            {signing && <BindOverlay />}
         </div>
     );
 }
