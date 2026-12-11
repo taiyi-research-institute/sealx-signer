@@ -25,6 +25,8 @@ export interface SealxHeader {
     tabId?: number
     fullscreen?: boolean
     receivedAt?: number
+    /** HMAC auth envelope for panel-originated sensitive requests (SIGN/BIND_PK). */
+    _auth?: { sessionId: string; issuedAt: number; requestId: string; sig: string }
 }
 
 export interface SealxTopicEvent<T = Topic> {

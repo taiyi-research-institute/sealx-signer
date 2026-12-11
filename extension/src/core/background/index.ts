@@ -2,7 +2,8 @@ import { MessageChannel, SealxTopic } from "sealx-message"
 import messager from "../messager"
 import CryptoJS from "crypto-js"
 import type { Eip712Struct, SealxSession } from "sealx-core"
-import { setAuthSecret } from '@src/entries/popup/state/auth-secret'
+import { getAuthSecret, setAuthSecret } from '@src/entries/popup/state/auth-secret'
+import { buildAuthedRequest } from '@src/providers/request-auth'
 import { stripAuthSecret } from '../state/auth-secret-util.js'
 
 // Historical (pre-rotation) pepper. This value is PUBLIC: it was committed to git
@@ -69,8 +70,28 @@ export const getBackground = async (): Promise<Window | null> => {
  * @param topic The message topic
  * @returns Promise resolving to the response payload
  */
+const SENSITIVE_TOPICS = new Set<SealxTopic>([SealxTopic.SIGN, SealxTopic.BIND_PK])
+
 const sendMessage = async <T>(payload: unknown, topic: SealxTopic): Promise<T> => {
     try {
+        if (SENSITIVE_TOPICS.has(topic)) {
+            const held = getAuthSecret()
+            if (held) {
+                const requestId = crypto.randomUUID()
+                const authed = await buildAuthedRequest(
+                    { topic, payload, header: { requestId } },
+                    { secret: held.secret, sessionId: held.sessionId, now: Date.now() },
+                )
+                const authHeader = (authed as any).header?._auth
+                if (authHeader) {
+                    const res = await messager.send(payload, topic, MessageChannel.BACKGROUND, requestId, { _auth: authHeader })
+                    return res.payload
+                }
+                console.warn('[TRACE-AUTH:PANEL] could not sign sensitive request (no _auth); sending unauthenticated', { topic })
+            } else {
+                console.warn('[TRACE-AUTH:PANEL] no auth secret held; sending sensitive request unauthenticated', { topic })
+            }
+        }
         const res = await messager.send(payload, topic, MessageChannel.BACKGROUND)
         return res.payload
     } catch (error) {
@@ -149,7 +170,7 @@ export const login = async (pin: string, userId: string = '', host: string = '')
     // goes to the in-memory holder only (never persisted, never returned to callers).
     const { session: sessionOnly, authSecret } = stripAuthSecret(res)
     if (authSecret) {
-        setAuthSecret(authSecret)
+        setAuthSecret(authSecret, sessionOnly.sessionId)
     }
     return sessionOnly as SealxSession
 }
