@@ -11,6 +11,7 @@ import type { SealxSession } from 'sealx-core';
 import { useRequestStore } from '@src/core/state/request';
 import { requestCache, REQUEST_CACHE_KEY } from '@src/core/request-cache';
 import { resolveRequestIdentity, isSessionMatch } from './panel-identity';
+import { selectStartupRequest } from './startup-request';
 import {
   loginAnimatingRef,
   loginAnimatingMeta,
@@ -478,17 +479,60 @@ export const RequestContextProvider: React.FC<RequestContextProps> = ({ children
     }
     let cachedRequest: SealxRequest | null = null;
     if (!openedByButton) {
+      // Non-gesture opens (icon click, reload) must still honor a pending business request
+      // instead of clearing the cache and flashing Home.
       const activeHost = await getActiveTabHost();
-      if (activeHost) {
-        console.warn('[TRACE-CONNECT:PANEL] initializeApplication active tab host', {
-          activeHost,
+      const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      const activeTabId = activeHost ? (activeTab?.id ?? null) : null;
+      const pendingRequest = await requestCache.get(); // peek — do NOT consume yet
+      const restored = selectStartupRequest(pendingRequest, {
+        now: Date.now(),
+        activeTabId,
+      });
+      console.warn('[TRACE-RECOVER:PANEL] non-gesture startup decision', {
+        restoredTopic: restored?.topic,
+        wasNull: !pendingRequest,
+        activeTabId,
+      });
+      if (!restored) {
+        if (activeHost) {
+          console.warn('[TRACE-CONNECT:PANEL] initializeApplication active tab host', {
+            activeHost,
+          });
+          setHost(activeHost);
+        }
+        await requestCache.clear();
+        useRequestStore.getState().clearRequest();
+        if (REQUEST_ONLY_ROUTES.has(currentPath)) {
+          navigate('/', { replace: true });
+        }
+      } else {
+        await requestCache.consume(); // consume the restorable request (mirror gesture branch)
+        const restoredRequest = restored;
+        console.warn('[TRACE-RECOVER:PANEL] non-gesture startup restored pending request', {
+          topic: restoredRequest.topic,
+          requestId: restoredRequest.header?.requestId,
         });
-        setHost(activeHost);
-      }
-      await requestCache.clear();
-      useRequestStore.getState().clearRequest();
-      if (REQUEST_ONLY_ROUTES.has(currentPath)) {
-        navigate('/', { replace: true });
+        if (restoredRequest.once) {
+          restoredRequest.reply = (res, end?: boolean) => {
+            messager.reply(res, restoredRequest, end);
+          };
+        }
+        updateHostAndUserId(restoredRequest);
+        setRequest(restoredRequest);
+        setInitializing(false);
+        initializedRef.current = true;
+        const currentSession = useSessionStore.getState().session;
+        const identity = resolveRequestIdentity(restoredRequest);
+        if (!isSessionMatch(currentSession, identity, Date.now())) {
+          navigate('/login', { replace: true });
+        } else {
+          const targetRoute = getTargetRoute(restoredRequest, currentSession);
+          if (targetRoute && targetRoute !== currentPath) {
+            navigate(targetRoute, { replace: true });
+          }
+        }
+        return;
       }
     } else {
       // Wait for the business request before rendering/routes.
@@ -508,7 +552,7 @@ export const RequestContextProvider: React.FC<RequestContextProps> = ({ children
         }
       }
 
-      if (cachedRequest) {
+      if (openedByButton && cachedRequest) {
         const restoredRequest = cachedRequest;
         console.warn('[TRACE-CONNECT:PANEL] initializeApplication found cachedRequest', {
           cachedRequestTopic: restoredRequest.topic,
@@ -594,7 +638,7 @@ export const RequestContextProvider: React.FC<RequestContextProps> = ({ children
 
     setInitializing(false);
     initializedRef.current = true;
-  }, [consumePanelTriggerSource, navigate, setHost, setUserId, setSession]);
+  }, [consumePanelTriggerSource, navigate, setHost, setUserId, setSession, updateHostAndUserId]);
 
   /**
    * Setup messager listener - runs once on mount
