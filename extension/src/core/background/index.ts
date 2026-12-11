@@ -2,7 +2,7 @@ import { MessageChannel, SealxTopic } from "sealx-message"
 import messager from "../messager"
 import CryptoJS from "crypto-js"
 import type { Eip712Struct, SealxSession } from "sealx-core"
-import { getAuthSecret, setAuthSecret } from '@src/entries/popup/state/auth-secret'
+import { clearAuthSecret, getAuthSecret, setAuthSecret } from '@src/entries/popup/state/auth-secret'
 import { buildAuthedRequest } from '@src/providers/request-auth'
 import { stripAuthSecret } from '../state/auth-secret-util.js'
 
@@ -82,7 +82,7 @@ const sendMessage = async <T>(payload: unknown, topic: SealxTopic): Promise<T> =
                     { topic, payload, header: { requestId } },
                     { secret: held.secret, sessionId: held.sessionId, now: Date.now() },
                 )
-                const authHeader = (authed as any).header?._auth
+                const authHeader = authed.header?._auth
                 if (authHeader) {
                     const res = await messager.send(payload, topic, MessageChannel.BACKGROUND, requestId, { _auth: authHeader })
                     return res.payload
@@ -171,6 +171,10 @@ export const login = async (pin: string, userId: string = '', host: string = '')
     const { session: sessionOnly, authSecret } = stripAuthSecret(res)
     if (authSecret) {
         setAuthSecret(authSecret, sessionOnly.sessionId)
+    } else {
+        // Secretless login (e.g. account switch): drop any stale secret so it is
+        // never paired with this session's requests.
+        clearAuthSecret()
     }
     return sessionOnly as SealxSession
 }

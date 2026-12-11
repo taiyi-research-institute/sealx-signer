@@ -4,6 +4,7 @@ import { sessionKey } from '@src/core/utils/helper';
 import { type SealxSession } from 'sealx-core';
 import { createStore } from '../internal/createStore';
 import { withSelectors } from '../internal/withSelectors';
+import { clearAuthSecret } from '@src/entries/popup/state/auth-secret';
 
 // import { now } from 'lodash';
 
@@ -95,6 +96,8 @@ export const sessionStore = createStore<SessionState>((set, get) => ({
         const key = sessionKey(host, userId)
         delete state.sessionMap[key]
         set({ ...state, session: null })
+        // Drop the in-memory auth secret too so a logged-out panel never signs.
+        clearAuthSecret()
     },
     isSessionConsistent: () => {
         const state = get()

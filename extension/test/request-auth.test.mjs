@@ -33,3 +33,16 @@ test('invalid secret leaves the request unmodified (no _auth)', async () => {
   );
   assert.equal(out.header._auth, undefined);
 });
+
+test('signs the same requestId that the caller will send as header.requestId', async () => {
+  const secret = 'ef'.repeat(32);
+  const requestId = 'minted-uuid-123';
+  const out = await buildAuthedRequest(
+    { topic: 'sign', payload: { a: 1 }, header: { requestId } },
+    { secret, sessionId: 's', now: 5 },
+  );
+  assert.equal(out.header._auth.requestId, requestId);
+  // the verifier recomputes the body from auth.requestId and must reproduce the sig
+  const expected = await computeSignature(secret, buildAuthBody({ topic: 'sign', payload: { a: 1 }, requestId, issuedAt: 5 }));
+  assert.equal(out.header._auth.sig, expected);
+});
