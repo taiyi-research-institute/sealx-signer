@@ -87,6 +87,15 @@ const getActiveTabHost = async () => {
   }
 };
 
+const getActiveTabId = async (): Promise<number | null> => {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    return tab?.id ?? null;
+  } catch {
+    return null;
+  }
+};
+
 const providerModuleLoadedAt = Date.now();
 console.warn('[TRACE-PANEL-TIMING:PROVIDER] module loaded', {
   providerModuleLoadedAt,
@@ -482,8 +491,7 @@ export const RequestContextProvider: React.FC<RequestContextProps> = ({ children
       // Non-gesture opens (icon click, reload) must still honor a pending business request
       // instead of clearing the cache and flashing Home.
       const activeHost = await getActiveTabHost();
-      const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      const activeTabId = activeHost ? (activeTab?.id ?? null) : null;
+      const activeTabId = activeHost ? await getActiveTabId() : null;
       const pendingRequest = await requestCache.get(); // peek — do NOT consume yet
       const restored = selectStartupRequest(pendingRequest, {
         now: Date.now(),
@@ -507,8 +515,14 @@ export const RequestContextProvider: React.FC<RequestContextProps> = ({ children
           navigate('/', { replace: true });
         }
       } else {
-        await requestCache.consume(); // consume the restorable request (mirror gesture branch)
-        const restoredRequest = restored;
+        const consumed = await requestCache.consume();
+        const restoredRequest = consumed ?? restored;
+        if (consumed && restored && consumed.header?.requestId !== restored.header?.requestId) {
+          console.warn('[TRACE-RECOVER:PANEL] restore peek/consume mismatch', {
+            peeked: restored.header?.requestId,
+            consumed: consumed.header?.requestId,
+          });
+        }
         console.warn('[TRACE-RECOVER:PANEL] non-gesture startup restored pending request', {
           topic: restoredRequest.topic,
           requestId: restoredRequest.header?.requestId,
@@ -552,7 +566,10 @@ export const RequestContextProvider: React.FC<RequestContextProps> = ({ children
         }
       }
 
-      if (openedByButton && cachedRequest) {
+      // Gesture path only: openedByButton is guaranteed true inside this `else` branch,
+      // so a plain `cachedRequest` check is equivalent. The non-gesture path above either
+      // returns (restored) or falls through to the tail session check (not restored).
+      if (cachedRequest) {
         const restoredRequest = cachedRequest;
         console.warn('[TRACE-CONNECT:PANEL] initializeApplication found cachedRequest', {
           cachedRequestTopic: restoredRequest.topic,
