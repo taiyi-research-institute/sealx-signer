@@ -47,3 +47,34 @@ test('keys are namespaced with the auth-secret prefix', async () => {
   await store.issue('sess-x');
   assert.ok(m.has(`${AUTH_SECRET_PREFIX}sess-x`));
 });
+
+test('issued secret is exactly 32 bytes of entropy', async () => {
+  const { area } = makeStorage();
+  const store = createAuthStore(area);
+  const sec = await store.issue('sess-bytes');
+  assert.equal(sec.length, 64, '64 hex chars');
+  // 2 hex chars per byte => 32 bytes.
+  assert.equal(sec.length / 2, 32);
+  if (typeof Buffer !== 'undefined') {
+    assert.equal(Buffer.from(sec, 'hex').length, 32);
+  }
+});
+
+test('revoke of a missing key is a no-op (does not throw)', async () => {
+  const { area } = makeStorage();
+  const store = createAuthStore(area);
+  await assert.doesNotReject(() => store.revoke('never-issued'));
+  assert.equal(await store.get('never-issued'), null);
+});
+
+test('different sessionIds never collide and both stay gettable', async () => {
+  const { area } = makeStorage();
+  const store = createAuthStore(area);
+  const ids = ['alpha', 'beta', 'gamma'];
+  const secs = [];
+  for (const id of ids) secs.push(await store.issue(id));
+  assert.equal(new Set(secs).size, ids.length, 'all distinct');
+  for (let i = 0; i < ids.length; i++) {
+    assert.equal(await store.get(ids[i]), secs[i]);
+  }
+});

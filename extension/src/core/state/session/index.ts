@@ -107,7 +107,26 @@ export const sessionStore = createStore<SessionState>((set, get) => ({
 }), {
     persist: {
         name: 'session',
-    }
+        // Defense-in-depth: never persist the auth secret. stripSession() removes any
+        // authSecret field from a session object, so it can never reach
+        // chrome.storage.local (disk). Actions are functions and are dropped by JSON
+        // storage on write; they are re-provided by this initializer on rehydrate.
+        partialize: (state) => {
+            const stripSession = (s: SealxSession | null): SealxSession | null => {
+                if (!s) return s
+                const copy: SealxSession & { authSecret?: string } = { ...s }
+                delete copy.authSecret
+                return copy
+            }
+            return {
+                ...state,
+                session: stripSession(state.session),
+                sessionMap: Object.fromEntries(
+                    Object.entries(state.sessionMap).map(([k, v]) => [k, stripSession(v)]),
+                ),
+            }
+        },
+    },
 })
 
 export const useSessionStore = withSelectors(sessionStore)

@@ -56,8 +56,15 @@ const PANEL_OPEN_DEDUPE_MS = 500
     } catch {
         // rehydrate() may not exist in all Zustand versions — ignore
     }
+    // Purge any orphaned auth secrets from a previous SW lifetime. The rehydrated
+    // sessionMap still holds the stale sessions' ids, so revoke them before clearing.
+    revokeAllSessionSecrets()
     sessionStore.getState().setSession(null)
 })()
+
+// Defensive: keep chrome.storage.session (memory-only) readable by trusted extension
+// contexts only, never content scripts/pages. Guarded for older browsers / missing API.
+chrome.storage.session?.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' })?.catch(() => {})
 
 /**
  * Handles extension installation and startup
