@@ -50,3 +50,14 @@ test('checkSignSession fails closed on missing/expired session', () => {
   assert.equal(checkSignSession(null, { host: 'a.com', userId: 'u1' }, 0), 'SESSION_EXPIRED');
   assert.equal(checkSignSession({ host: 'a.com', userId: 'u1', expire: -1 }, { host: 'a.com', userId: 'u1' }, 0), 'SESSION_EXPIRED');
 });
+test('checkSignSession matches numeric payload userId against string session userId', () => {
+  const s = { host: 'a.com', userId: '123', expire: 9e15 };
+  assert.equal(checkSignSession(s, { host: 'a.com', userId: 123 }, 0), null);
+});
+test('checkSignSession rejects missing identity', () => {
+  assert.equal(checkSignSession({ host: 'a.com', userId: 'u1', expire: 9e15 }, {}, 0), 'SESSION_MISMATCH');
+});
+test('checkSignSession host comparison is exact (case-sensitive)', () => {
+  const s = { host: 'a.com', userId: 'u1', expire: 9e15 };
+  assert.equal(checkSignSession(s, { host: 'A.com', userId: 'u1' }, 0), 'SESSION_MISMATCH');
+});

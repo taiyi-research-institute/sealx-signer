@@ -653,11 +653,20 @@ messager.on(SealxTopic.SIGN, async (request: SealxRequest<{ host: string, userId
     const requestHost = request.payload.host ?? ''
     const requestUserId = request.payload.userId ?? ''
     const session = sessionStore.getState().session
+    // Fail closed on a missing/expired session before touching any identity state. This
+    // also lets the compiler narrow `session` to non-null for the rest of the handler.
+    if (!session) {
+        return signingFailure(new SigningError('SESSION_EXPIRED', 'Session expired or identity mismatch. Please unlock SealX again.'))
+    }
     // Validate BEFORE touching any identity state so a forged/mismatched request cannot
     // mutate host/userId (which would affect routing, other requests, or the session map).
     const guardErr = checkSignSession(session, request.payload, now)
     if (guardErr) {
-        if (session) clearSessionFor(session.host ?? '', session.userId ?? '')
+        // Only tear down a session that has actually expired. A pure identity mismatch has
+        // no reason to clear the live session — in soak mode (ENFORCE_AUTH off) that would
+        // turn "forge an identity" into "force a logout" (DoS amplification). With
+        // ENFORCE_AUTH on, a forged payload already fails the HMAC as AUTH_INVALID above.
+        if (guardErr === 'SESSION_EXPIRED') clearSessionFor(session.host ?? '', session.userId ?? '')
         return signingFailure(new SigningError(guardErr, 'Session expired or identity mismatch. Please unlock SealX again.'))
     }
     // Only now, with the request identity proven to match the live session, sync the display slots.

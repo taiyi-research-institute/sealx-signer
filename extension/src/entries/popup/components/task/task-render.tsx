@@ -438,6 +438,17 @@ const getSigningFailureMessage = (res: unknown) => {
   );
 };
 
+// Error codes that mean the session must be re-established (re-unlock). A request
+// identity that no longer matches the live session surfaces as SESSION_MISMATCH from
+// the SIGN handler, so it takes the same re-unlock path as an expiry or auth failure.
+const SESSION_RESET_CODES = new Set([
+  'SESSION_EXPIRED',
+  'SESSION_MISMATCH',
+  'AUTH_INVALID',
+]);
+const isSessionResetCode = (code: string | undefined) =>
+  !!code && SESSION_RESET_CODES.has(code);
+
 /**
  * Handles the signing operation when user clicks "Sign to Approve"
  * - Logs the signing content and task ID for debugging
@@ -462,7 +473,7 @@ const onApproval = async (
           signContent.signContent,
         )) as { signature: string; errorCode?: string } | null;
         if (!res?.signature) {
-          if ((res as any)?.errorCode === 'SESSION_EXPIRED' || (res as any)?.errorCode === 'AUTH_INVALID') {
+          if (isSessionResetCode((res as any)?.errorCode)) {
             props.setSigning?.(false);
             props.onSessionExpired?.();
             return;
@@ -486,7 +497,7 @@ const onApproval = async (
         props.signContent,
       )) as { signature: string; errorCode?: string } | null;
       if (!res?.signature) {
-        if ((res as any)?.errorCode === 'SESSION_EXPIRED' || (res as any)?.errorCode === 'AUTH_INVALID') {
+        if (isSessionResetCode((res as any)?.errorCode)) {
           props.setSigning?.(false);
           props.onSessionExpired?.();
           return;
