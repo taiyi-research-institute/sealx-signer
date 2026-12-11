@@ -44,7 +44,15 @@ const verifySensitiveAuth = async (request: SealxRequest) => {
     const now = Date.now()
     // Hydrate the Set from durable storage so a nonce recorded by a prior SW lifetime
     // still blocks a replay. verifyAuthSignature consumes this as its Set<string> contract.
-    const seen = await nonceStore.asSet(now)
+    // On a storage read failure, fall back to an empty Set: we lose replay detection for
+    // THIS call only, but HMAC/session/freshness checks still run — fail-closed for
+    // authenticity, best-effort for replay (and soak must never reject on a hiccup).
+    let seen = new Set()
+    try {
+        seen = await nonceStore.asSet(now)
+    } catch (e) {
+        console.warn('[TRACE-AUTH:BG] nonce read failed; replay cache unavailable this call', e)
+    }
     const authErr = await verifyRequestAuth(request, {
         getSecret: (sid) => createAuthStore(chrome.storage.session).get(sid),
         getActiveSessionId: async () => sessionStore.getState().session?.sessionId ?? null,
@@ -55,9 +63,14 @@ const verifySensitiveAuth = async (request: SealxRequest) => {
         // Authoritative durable record. (verifyAuthSignature also added the id to the
         // in-memory `seen` above; that copy is ephemeral — this persisted add is what
         // survives a SW restart. Frontend is single-threaded, so the await ordering
-        // provides replay defense without an explicit lock.)
+        // provides replay defense without an explicit lock.) A failed persist must NOT
+        // fail an already-verified request (availability over best-effort replay).
         const auth = request.header?._auth
-        await nonceStore.add(auth?.requestId, auth?.issuedAt, now)
+        try {
+            await nonceStore.add(auth?.requestId, auth?.issuedAt, now)
+        } catch (e) {
+            console.warn('[TRACE-AUTH:BG] nonce persist failed', e)
+        }
     }
     if (authErr) {
         console.warn('[TRACE-AUTH:BG] sensitive request auth failed', {
