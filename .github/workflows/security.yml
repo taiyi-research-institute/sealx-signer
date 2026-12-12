@@ -92,6 +92,9 @@ jobs:
       - name: Run dependency audit gate
         run: bash ../scripts/security/audit-deps.sh
 
+      - name: Lint gate (ESLint, errors only)
+        run: npm run lint
+
       - name: KDF migration tests
         run: npm test
 

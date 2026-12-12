@@ -473,7 +473,7 @@ const onApproval = async (
           signContent.signContent,
         )) as { signature: string; errorCode?: string } | null;
         if (!res?.signature) {
-          if (isSessionResetCode((res as any)?.errorCode)) {
+          if (isSessionResetCode(res?.errorCode)) {
             props.setSigning?.(false);
             props.onSessionExpired?.();
             return;
@@ -497,7 +497,7 @@ const onApproval = async (
         props.signContent,
       )) as { signature: string; errorCode?: string } | null;
       if (!res?.signature) {
-        if (isSessionResetCode((res as any)?.errorCode)) {
+        if (isSessionResetCode(res?.errorCode)) {
           props.setSigning?.(false);
           props.onSessionExpired?.();
           return;

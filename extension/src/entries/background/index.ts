@@ -222,13 +222,17 @@ messager.on(SealxTopic.CONNECT, async (request: SealxRequest<{ userId: string, t
                     tabId: request.header.tabId,
                 }
             )
+            const panelPayload = res?.payload as {
+                session?: { userId?: string; host?: string };
+                account?: { userId?: string; host?: string };
+            } | undefined
             console.warn('[TRACE-CONNECT:BG] panel response', {
                 // Only non-secret projections — never log the raw payload (latent secret sink).
-                hasSession: !!(res?.payload as any)?.session,
-                resSessionUserId: (res?.payload as any)?.session?.userId,
-                resSessionHost: (res?.payload as any)?.session?.host,
-                resAccountUserId: (res?.payload as any)?.account?.userId,
-                resAccountHost: (res?.payload as any)?.account?.host,
+                hasSession: !!panelPayload?.session,
+                resSessionUserId: panelPayload?.session?.userId,
+                resSessionHost: panelPayload?.session?.host,
+                resAccountUserId: panelPayload?.account?.userId,
+                resAccountHost: panelPayload?.account?.host,
             })
             await getUser(userId, host)
             // 直接返回 res.payload（面板路径的 payload 形如 { session, account }）。

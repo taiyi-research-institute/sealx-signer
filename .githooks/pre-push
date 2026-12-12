@@ -83,6 +83,14 @@ elif ! run_with_timeout "$GATE_TIMEOUT" npm --prefix "$REPO_ROOT/extension" test
     failed=1
 fi
 
+echo "▶ Lint (eslint, errors only)"
+if [[ -d "$REPO_ROOT/extension/node_modules" ]]; then
+    if ! run_with_timeout "$GATE_TIMEOUT" npm --prefix "$REPO_ROOT/extension" run lint; then
+        gate_blocked "lint" "Fix ESLint errors (cd extension && npm run lint)."
+        failed=1
+    fi
+fi
+
 if [[ $failed -ne 0 ]]; then
     echo "✖ pre-push blocked. Fix the issues above (CI enforces these regardless of --no-verify)." >&2
     exit 1

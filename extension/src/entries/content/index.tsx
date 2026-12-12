@@ -75,11 +75,6 @@ function armPinKeyRelay(stopOnPointerdown = true) {
     }
 }
 
-// Called by sealx button click: relay stops on pointerdown
-function armPinKeyRelayForButton() {
-    armPinKeyRelay(true);
-}
-
 // Called by background message: relay persists across pointerdown (fullscreen side panel)
 function armPinKeyRelayForPanel() {
     console.log('[CS:relay] ARM for panel — no pointerdown stop');
