@@ -16,6 +16,20 @@
 # Inherit gitleaks' built-in rule set (~200 detectors).
 useDefault = true
 
+# Custom detector for the exact shape of the historical mistake: a bare 64-char
+# hex literal (the default generic-api-key heuristic misses an unprefixed hex
+# string entirely). The `keywords` prefilter keeps the rule cheap and scoped to
+# content mentioning key/salt/pepper/secret/token; `entropy=3.5` (max ~4.0) keeps
+# it from flagging degenerate/repeated hex. Matches even when the value wraps to
+# its own line after `const FOO_KEY = \n '....'`. LEGACY_SEALX_KEY is intentionally
+# NOT allowlisted (see header) so the scheduled full-history scan stays advisory-RED.
+[[rules]]
+id = "sealx-high-entropy-hex-secret"
+description = "Bare 64-char hex literal in a file mentioning key/salt/pepper/secret/token"
+regex = '''\b[a-fA-F0-9]{64}\b'''
+entropy = 3.5
+keywords = ["key", "salt", "pepper", "secret", "token"]
+
 [allowlist]
 description = "Verified non-secrets only. Add a line here ONLY with a justification comment."
 paths = [
@@ -23,6 +37,14 @@ paths = [
   '''_bmad/''',
   # Regenerated build output (also gitignored); never authored by hand.
   '''extension/dist_chrome/''',
+  # Generic generated/binary/hashed artifacts — not authored, high-entropy noise.
+  '''package-lock\.json$''',
+  '''pnpm-lock\.yaml$''',
+  '''.*\.map$''',
+  '''.*\.sarif$''',
+  '''.*\.tsbuildinfo$''',
+  '''.*/\.rollup\.cache/.*''',
+  '''.*/dist/.*''',
   # Test fixtures — dummy addresses embedded in data-key attributes.
   '''test/src/''',
   # Extension unit tests — use the already-public LEGACY_SEALX_KEY to build
