@@ -8,6 +8,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  schedule:
+    - cron: '17 6 * * 1'   # weekly (Mon 06:17 UTC) full-history secret scan
   workflow_dispatch:
 
 permissions:
@@ -98,7 +100,25 @@ jobs:
       - name: Typecheck gate (new errors vs baseline only)
         run: npm run typecheck:gate
 
-      - name: KDF migration tests
+  # 2b. Unit tests (dedicated job so a failure isn't mislabeled as a dependency issue).
+  unit-test:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: extension
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install (from committed lockfile)
+        run: npm ci --no-audit --no-fund
+
+      - name: Run unit tests (node --test)
         run: npm test
 
   # 3. Code audit — blocks on ERROR-severity Semgrep findings.
@@ -127,3 +147,45 @@ jobs:
           echo "::group::Semgrep advisory findings"
           cat semgrep.json
           echo "::endgroup::"
+
+  # 4. Full-history secret scan — ADVISORY (scheduled / manual). The known
+  # LEGACY_SEALX_KEY backlog keeps this RED by design until it is rotated and
+  # history is rewritten; it is surfaced in code scanning, not gating every push.
+  # The delta scan (job 1) remains the blocking gate.
+  full-history-secrets:
+    name: Secret scan (full history, advisory)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install gitleaks (pinned + checksum-verified)
+        env:
+          GITLEAKS_VERSION: '8.30.1'
+          GITLEAKS_SHA256: '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb'
+        run: |
+          curl -sSfL -o /tmp/gitleaks.tgz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  /tmp/gitleaks.tgz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tgz -C /usr/local/bin gitleaks
+          gitleaks version
+
+      - name: Full-history scan (advisory — no --exit-code)
+        run: |
+          {
+            echo "## Full-history secret scan (advisory)"
+            echo ""
+            echo "Known LEGACY_SEALX_KEY backlog is expected RED until rotated + history rewritten (see SECURITY.md)."
+            echo "This job is visibility-only; the delta scan (gitleaks job) blocks pushes/merges."
+          } >> "$GITHUB_STEP_SUMMARY"
+          gitleaks git . --log-opts=--all --config .gitleaks.toml --no-banner --redact \
+            --report-format sarif --report-path gitleaks-full.sarif || true
+
+      - name: Upload SARIF to code scanning
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: gitleaks-full.sarif

@@ -29,6 +29,16 @@ description = "Bare 64-char hex literal in a file mentioning key/salt/pepper/sec
 regex = '''\b[a-fA-F0-9]{64}\b'''
 entropy = 3.5
 keywords = ["key", "salt", "pepper", "secret", "token"]
+[rules.allowlist]
+description = "Public, versioned values that are NOT secrets (only within this rule)."
+condition = "AND"
+paths = [
+  # The pinned gitleaks release tarball's public SHA-256 (a checksum, not a credential).
+  '''^\.github/workflows/''',
+]
+regexes = [
+  '''551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb''',
+]
 
 [allowlist]
 description = "Verified non-secrets only. Add a line here ONLY with a justification comment."

@@ -1,14 +1,18 @@
 # Security Gates
 
-This repository enforces three security gates **locally** (git hooks) and
-**server-side** (GitHub Actions). A change cannot be pushed or merged if any gate
-fails.
+This repository enforces its gates **locally** (git hooks) and **server-side**
+(GitHub Actions). A change cannot be pushed or merged if any blocking gate fails.
 
 | Gate | Tool | Blocks on | Where |
 |------|------|-----------|-------|
-| Secret scanning | [gitleaks](https://github.com/gitleaks/gitleaks) | any credential in staged changes / pushed commits / full history | pre-commit, pre-push, CI |
+| Secret scanning (delta) | [gitleaks](https://github.com/gitleaks/gitleaks) | any **new** credential in staged changes / pushed commits | pre-commit, pre-push, CI (blocking) |
+| Secret scanning (full history) | gitleaks | known historical secrets — **advisory** (SARIF), not gating | CI schedule/manual only |
+| Forbidden files | bash | staging private keys / keystores / PEM private-key bodies | pre-commit |
 | Dependency audit | `npm audit` | HIGH / CRITICAL advisory in extension production deps | pre-push, CI |
-| Code audit | [Semgrep](https://semgrep.dev) | ERROR-severity static finding in `extension/src` | pre-push, CI |
+| Code audit | [Semgrep](https://semgrep.dev) | ERROR-severity finding in `extension/src` **+ `packages/*/src`** | pre-push, CI |
+| Lint | ESLint | any error (`eslint .`) | pre-push, CI |
+| Typecheck | `tsc` baseline ratchet | any **new** TS error vs the committed baseline | pre-push, CI |
+| Unit tests | `node --test` | any failing test | pre-push, CI |
 
 WARNING/Moderate findings are **advisory** — surfaced, not blocking. They are
 tracked in the backlog (see `_bmad-output/implementation-artifacts/tech-spec-security-gates.md`).
@@ -34,24 +38,38 @@ Required tools:
 ## Running the gates locally
 
 ```bash
-npm run security:secrets   # gitleaks full-history scan
+npm run security:secrets   # gitleaks full-history scan (strict; expect RED on legacy key)
 npm run security:deps      # dependency audit (add --all for dev deps)
-npm run security:code      # semgrep gate (ERROR); --all prints all severities
+npm run security:code      # semgrep gate (ERROR) over extension/src + packages/*/src; --all prints all
 npm run security:all       # everything
 ```
 
+The quality gates run from `extension/`:
+
+```bash
+cd extension
+npm run lint             # ESLint (errors block; warnings are advisory)
+npm run typecheck:gate   # fail only on NEW tsc errors vs scripts/typecheck-baseline.json
+npm run typecheck        # regenerate the baseline (only for an intentional change)
+npm test                 # node --test unit suite
+```
+
 Scripts live in `scripts/security/`. The gitleaks policy (allowlist of verified
-non-secrets) is in [`.gitleaks.toml`](./.gitleaks.toml); Semgrep rules are in
-[`.semgrep.yml`](./.semgrep.yml).
+non-secrets + the high-entropy-hex rule) is in [`.gitleaks.toml`](./.gitleaks.toml);
+Semgrep rules are in [`.semgrep.yml`](./.semgrep.yml); the typecheck baseline is
+[`scripts/typecheck-baseline.json`](./scripts/typecheck-baseline.json).
 
 ## What the gates currently flag (known backlog — intentionally not suppressed)
 
 - **`LEGACY_SEALX_KEY`** (`extension/src/core/background/index.ts`) — the historical
-  (pre-rotation) pepper. It exists in the git history, so the **full-history CI
-  secret scan is RED** until history is rewritten. Strict policy: not allowlisted.
-  It is **env-overridable** (`VITE_LEGACY_SEALX_KEY`) with a public fallback: it is
+  (pre-rotation) pepper. It exists in the git history, so the **scheduled full-history
+  advisory job is RED** until history is rewritten. Strict policy: not allowlisted. It
+  is **env-overridable** (`VITE_LEGACY_SEALX_KEY`) with a public fallback: it is
   NOT a true secret (it must ship to migrate old records), so the literal can be kept
-  out of the bundle via a deployed secret without risk of locking users out.
+  out of the bundle via a deployed secret without risk of locking users out. The
+  full-history scan is **visibility-only** — the **delta** scans (pre-commit / pre-push
+  / CI) remain the blocking gate, so new secrets are caught without failing every push
+  on this known backlog.
 - **(Removed)** `LEGACY_PBKDF2_SALT` — it lived only in the dead
   `deriveHMACKeyFromPIN`/`signMessageWithPIN`/`verifyMessageWithPIN` code (no callers),
   which has been deleted. The constant is gone from the working tree, dependencies,
@@ -59,8 +77,9 @@ non-secrets) is in [`.gitleaks.toml`](./.gitleaks.toml); Semgrep rules are in
 - **MD5 in `extension/src/core/utils/helper.ts`** — used to derive a decryption key
   for *legacy* `pkKdf` records. Semgrep raises a WARNING (advisory, not blocking).
 
-Today `npm run security:deps` and `npm run security:code` pass; `npm run
-security:secrets` fails on `LEGACY_SEALX_KEY` until Step B.
+Today `npm run security:deps` and `npm run security:code` pass; the strict
+`npm run security:secrets` (full history) is RED on `LEGACY_SEALX_KEY` until Step B,
+while the blocking delta scans stay green for commits that don't introduce a new secret.
 
 ### Mitigations already shipped
 
@@ -92,9 +111,15 @@ security:secrets` fails on `LEGACY_SEALX_KEY` until Step B.
   updated `extension/package-lock.json`.
 - **Semgrep ERROR**: fix the code, or for a verified false positive add an inline
   `// nosemgrep: <rule-id> -- <justification>`.
+- **Lint error**: `cd extension && npx eslint . --fix` (or fix by hand).
+- **Typecheck regression**: a new tsc error was introduced. Fix it; only for an
+  intentional change regenerate the baseline with `cd extension && npm run typecheck`.
+- **Failing unit test**: `cd extension && npm test` and fix.
 
 ## Bypassing (emergency only)
 
 `git commit --no-verify` / `git push --no-verify` skips local hooks, but **CI runs
 every gate regardless** and a red CI blocks merge. Use only to unblock a stuck
-local workflow, never to smuggle a secret past review.
+local workflow, never to smuggle a secret past review. Direct pushes to `main`
+should be blocked by a branch ruleset requiring these checks — configure that in
+GitHub repo settings (it lives outside this repo).
