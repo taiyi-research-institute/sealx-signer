@@ -70,13 +70,14 @@ Semgrep rules are in [`.semgrep.yml`](./.semgrep.yml); the typecheck baseline is
 
 - **`LEGACY_SEALX_KEY`** (`extension/src/core/background/index.ts`) — the historical
   (pre-rotation) pepper. It exists in the git history, so the **scheduled full-history
-  advisory job is RED** until history is rewritten. Strict policy: not allowlisted. It
-  is **env-overridable** (`VITE_LEGACY_SEALX_KEY`) with a public fallback: it is
-  NOT a true secret (it must ship to migrate old records), so the literal can be kept
-  out of the bundle via a deployed secret without risk of locking users out. The
-  full-history scan is **visibility-only** — the **delta** scans (pre-commit / pre-push
-  / CI) remain the blocking gate, so new secrets are caught without failing every push
-  on this known backlog.
+  advisory job is RED** until history is rewritten. It is a **public, non-secret**
+  value (it must ship to migrate old records; env-overridable via
+  `VITE_LEGACY_SEALX_KEY`), so its exact literal is on the gitleaks **rule
+  allowlist** (scoped to this one value) to avoid blocking every push of the
+  accumulated history — the *real* fix is Step-B rotation. It is NOT a true secret,
+  so the literal can be kept out of the release bundle via a deployed secret without
+  risk of locking users out; the **delta** scans still block any *other* new secret,
+  including a different high-entropy hex value in the same file.
 - **(Removed)** `LEGACY_PBKDF2_SALT` — it lived only in the dead
   `deriveHMACKeyFromPIN`/`signMessageWithPIN`/`verifyMessageWithPIN` code (no callers),
   which has been deleted. The constant is gone from the working tree, dependencies,

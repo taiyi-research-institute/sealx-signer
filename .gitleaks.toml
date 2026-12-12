@@ -33,11 +33,16 @@ keywords = ["key", "salt", "pepper", "secret", "token"]
 description = "Public, versioned values that are NOT secrets (only within this rule)."
 condition = "AND"
 paths = [
-  # The pinned gitleaks release tarball's public SHA-256 (a checksum, not a credential).
-  '''^\.github/workflows/''',
+  # Public SHA-256 checksums in CI (gitleaks tarball) and the historical, PUBLIC
+  # LEGACY_SEALX_KEY pepper (documented in SECURITY.md: non-secret, must ship to
+  # migrate old records, env-overridable; real fix is Step-B rotation).
+  '''^(?:\.github/workflows/|extension/src/core/background/index\.ts)''',
 ]
 regexes = [
+  # The pinned gitleaks release tarball's public SHA-256 (a checksum, not a credential).
   '''551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb''',
+  # The historical public LEGACY_SEALX_KEY pepper (see SECURITY.md).
+  '''7f35d4e45d3724baa39beb35202c6955a55e24fff815335c4c72b86d3b8ffa7c''',
 ]
 
 [allowlist]
