@@ -76,6 +76,11 @@ jspm_packages/
 # Optional REPL history
 .node_repl_history
 
+# Editor local history + stray backups (never commit; see scripts/security gates)
+.history/
+*.backup.ts
+*.bak
+
 # Output of 'npm pack'
 *.tgz
 
