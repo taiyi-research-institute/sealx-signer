@@ -95,6 +95,9 @@ jobs:
       - name: Lint gate (ESLint, errors only)
         run: npm run lint
 
+      - name: Typecheck gate (new errors vs baseline only)
+        run: npm run typecheck:gate
+
       - name: KDF migration tests
         run: npm test
 
