@@ -177,6 +177,7 @@ const sealxObserver = new MutationObserver((mutations) => {
 							SEALX_ACTION_VALUE,
 						);
 						node.setAttribute('data-sealx-id', sealxId());
+						// nosemgrep: sealx.messaging.postmessage-wildcard-origin -- posts a non-secret element id to the CURRENT window (MutationObserver notify); no cross-origin handle can receive it
 						window.postMessage(
 							{
 								type: 'sealx-element-updated',
@@ -197,6 +198,7 @@ const sealxObserver = new MutationObserver((mutations) => {
 									SEALX_ACTION_VALUE,
 								);
 								el.setAttribute('data-sealx-id', sealxId());
+								// nosemgrep: sealx.messaging.postmessage-wildcard-origin -- posts a non-secret element id to the CURRENT window (MutationObserver notify); no cross-origin handle can receive it
 								window.postMessage(
 									{
 										type: 'sealx-element-updated',
@@ -223,6 +225,7 @@ const sealxObserver = new MutationObserver((mutations) => {
 			) {
 				el.setAttribute(SEALX_ACTION_ATTR, SEALX_ACTION_VALUE);
 				el.setAttribute('data-sealx-id', sealxId());
+				// nosemgrep: sealx.messaging.postmessage-wildcard-origin -- posts a non-secret element id to the CURRENT window (attribute-change notify); no cross-origin handle can receive it
 				window.postMessage(
 					{
 						type: 'sealx-element-updated',

@@ -113,14 +113,17 @@ jobs:
 
       - name: Run semgrep (blocking — ERROR severity)
         run: |
-          semgrep --config .semgrep.yml extension/src \
+          semgrep --config .semgrep.yml extension/src packages/sealx-core/src packages/sealx-message/src packages/sealx-sdk/src \
+            --exclude '**/*.test.*' --exclude '**/node_modules/**' --exclude '**/dist/**' \
             --severity ERROR --error --metrics=off
 
       - name: Advisory report (all severities, non-blocking)
         if: always()
         continue-on-error: true
         run: |
-          semgrep --config .semgrep.yml extension/src --metrics=off --json > semgrep.json || true
+          semgrep --config .semgrep.yml extension/src packages/sealx-core/src packages/sealx-message/src packages/sealx-sdk/src \
+            --exclude '**/*.test.*' --exclude '**/node_modules/**' --exclude '**/dist/**' \
+            --metrics=off --json > semgrep.json || true
           echo "::group::Semgrep advisory findings"
           cat semgrep.json
           echo "::endgroup::"

@@ -91,10 +91,12 @@ export default class WindowMessager extends MessagerBase {
      */
     postMessage(message: SealxRequest): void {
         // Send to current window context
+        // nosemgrep: sealx.messaging.postmessage-wildcard-origin -- sends to the CURRENT window (this.messagerInstance === window); no cross-origin handle ever ends up as target
         this.messagerInstance.postMessage(message, '*');
         message.header.messagerId = this.id
         // If in iframe, also send to parent window
         if (this.isInIframeSafe) {
+            // nosemgrep: sealx.messaging.postmessage-wildcard-origin -- extension->parent inpage bridge; '*' is required (parent origin is the dApp, unknown at load), the auth secret never crosses the page layer, and sensitive SIGN/BIND_PK are session+panel-origin guarded in the background
             this.messagerInstance.parent.postMessage(message, '*');
         }
     }
