@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# pre-push — block secrets being pushed and high/critical dependency vulns.
+# pre-push — block secrets being pushed, high/critical dependency vulns, code-audit
+# ERRORs, and failing unit tests.
 #
 # Scans only the commits actually being introduced (the delta vs the remote
-# branch, or vs the trunk for a new branch), plus the production code/dependency
-# audits. It does NOT rescan pre-existing history — that's intentional: legacy
-# secrets already in the trunk are tracked in SECURITY.md and handled by rotation,
-# not by blocking every push forever.
+# branch, or vs the trunk for a new branch), plus the dependency/code audits and
+# the extension unit tests. It does NOT rescan pre-existing history — legacy
+# secrets already in the trunk are tracked in SECURITY.md and surfaced by a
+# scheduled advisory CI job, not by blocking every push forever.
 set -uo pipefail
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
@@ -42,10 +43,16 @@ while read -r local_ref local_sha remote_ref remote_sha; do
             fi
             range="$base..$local_sha"
         else
-            # No trunk reference available (fresh clone of this branch only):
-            # scan the commits since the branch diverged where we can, else the tip's parentage.
-            range="$local_sha --not --branches=remotes/origin/*"
-            echo "▶ Secret scan: no trunk ref found; scanning unpushed commits ($local_ref)."
+            # No trunk reference available (fresh clone of this branch only). Scan
+            # from the root commit of the pushed history to tip; if that is the tip
+            # itself (single commit), scan just the tip. Never leave range empty.
+            if root="$(git rev-list --max-parents=0 "$local_sha" 2>/dev/null | head -1)" \
+                && [[ -n "$root" && "$root" != "$local_sha" ]]; then
+                range="$root..$local_sha"
+            else
+                range="$local_sha^!"
+            fi
+            echo "▶ Secret scan: no trunk ref found; scanning ($local_ref) range [$range]."
         fi
     fi
 
@@ -58,12 +65,21 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 done
 
 echo "▶ Dependency audit (production)"
-if ! "$REPO_ROOT/scripts/security/audit-deps.sh"; then
+if ! run_with_timeout "$GATE_TIMEOUT" "$REPO_ROOT/scripts/security/audit-deps.sh"; then
     failed=1
 fi
 
 echo "▶ Code audit (Semgrep, ERROR severity)"
-if ! "$REPO_ROOT/scripts/security/audit-code.sh"; then
+if ! run_with_timeout "$GATE_TIMEOUT" "$REPO_ROOT/scripts/security/audit-code.sh"; then
+    failed=1
+fi
+
+echo "▶ Unit tests"
+if [[ ! -d "$REPO_ROOT/extension/node_modules" ]]; then
+    echo "✖ extension/node_modules missing; run 'npm ci' in extension/ before pushing (skipping tests)." >&2
+    failed=1
+elif ! run_with_timeout "$GATE_TIMEOUT" npm --prefix "$REPO_ROOT/extension" test; then
+    gate_blocked "unit-tests" "Fix failing tests (cd extension && npm test)."
     failed=1
 fi
 
@@ -72,5 +88,5 @@ if [[ $failed -ne 0 ]]; then
     exit 1
 fi
 
-echo "✔ pre-push: no new secrets in pushed commits; dependencies & code clean."
+echo "✔ pre-push: no new secrets in pushed commits; dependencies, code audit & tests clean."
 exit 0
