@@ -2,10 +2,11 @@
 node_modules/
 */node_modules/
 **/node_modules/
-# Commit only the extension lockfile: the CI gate runs `npm ci` + `npm audit`.
+# Lockfiles: commit BOTH the extension lockfile (npm audit gate) and the pnpm
+# workspace lockfile (osv-scanner gate + reproducible installs of packages/*).
 package-lock.json
 !extension/package-lock.json
-pnpm-lock.yaml
+!pnpm-lock.yaml
 yarn.lock
 
 # Build outputs

@@ -18,8 +18,9 @@
         "prepare": "bash scripts/security/install-hooks.sh",
         "security:secrets": "bash scripts/security/audit-secrets.sh",
         "security:deps": "bash scripts/security/audit-deps.sh",
+        "security:osv": "bash scripts/security/audit-osv.sh",
         "security:code": "bash scripts/security/audit-code.sh",
-        "security:all": "npm run security:secrets && npm run security:deps && npm run security:code"
+        "security:all": "npm run security:secrets && npm run security:deps && npm run security:osv && npm run security:code"
     },
     "devDependencies": {
         "@rollup/plugin-commonjs": "^28.0.9",
@@ -29,5 +30,14 @@
         "rollup": "^4.59.0",
         "rollup-plugin-copy": "^3.5.0",
         "rollup-plugin-dts": "^6.3.0"
+    },
+    "pnpm": {
+        "overrides": {
+            "dompurify": "^3.5.1",
+            "lodash": "^4.18.1",
+            "ws": "^8.23.2",
+            "brace-expansion": "^5.1.4",
+            "picomatch": "^4.0.7"
+        }
     }
 }

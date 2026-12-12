@@ -69,6 +69,11 @@ if ! run_with_timeout "$GATE_TIMEOUT" "$REPO_ROOT/scripts/security/audit-deps.sh
     failed=1
 fi
 
+echo "▶ Dependency audit (OSV via pnpm workspace)"
+if ! run_with_timeout "$GATE_TIMEOUT" "$REPO_ROOT/scripts/security/audit-osv.sh"; then
+    failed=1
+fi
+
 echo "▶ Code audit (Semgrep, ERROR severity)"
 if ! run_with_timeout "$GATE_TIMEOUT" "$REPO_ROOT/scripts/security/audit-code.sh"; then
     failed=1

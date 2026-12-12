@@ -9,6 +9,7 @@ This repository enforces its gates **locally** (git hooks) and **server-side**
 | Secret scanning (full history) | gitleaks | known historical secrets — **advisory** (SARIF), not gating | CI schedule/manual only |
 | Forbidden files | bash | staging private keys / keystores / PEM private-key bodies | pre-commit |
 | Dependency audit | `npm audit` | HIGH / CRITICAL advisory in extension production deps | pre-push, CI |
+| Dependency audit (OSV) | [osv-scanner](https://github.com/google/osv-scanner) | HIGH / CRITICAL advisory in the **pnpm workspace** (covers linked `packages/*` runtime deps npm audit misses) | pre-push, CI |
 | Code audit | [Semgrep](https://semgrep.dev) | ERROR-severity finding in `extension/src` **+ `packages/*/src`** | pre-push, CI |
 | Lint | ESLint | any error (`eslint .`) | pre-push, CI |
 | Typecheck | `tsc` baseline ratchet | any **new** TS error vs the committed baseline | pre-push, CI |
@@ -39,10 +40,16 @@ Required tools:
 
 ```bash
 npm run security:secrets   # gitleaks full-history scan (strict; expect RED on legacy key)
-npm run security:deps      # dependency audit (add --all for dev deps)
+npm run security:deps      # dependency audit (npm audit; add --all for dev deps)
+npm run security:osv       # OSV.dev audit over the pnpm workspace (add --all for full list)
 npm run security:code      # semgrep gate (ERROR) over extension/src + packages/*/src; --all prints all
 npm run security:all       # everything
 ```
+
+Runtime + build-tool dependency advisories are pinned away via root `package.json`
+`"pnpm.overrides"` (dompurify, lodash, ws, brace-expansion, picomatch); refresh an
+override when a new advisory lands. The OSV gate scans `pnpm-lock.yaml` so the
+linked `packages/*` deps are covered, not just `extension/`.
 
 The quality gates run from `extension/`:
 

@@ -94,6 +94,25 @@ jobs:
       - name: Run dependency audit gate
         run: bash ../scripts/security/audit-deps.sh
 
+      - name: Install pnpm (for the workspace OSV audit)
+        working-directory: .
+        run: corepack enable && corepack prepare pnpm@10.12.3 --activate
+
+      - name: Install osv-scanner (pinned + checksum-verified)
+        working-directory: .
+        env:
+          OSV_VERSION: '2.7.1'
+          OSV_SHA256: 'fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8'
+        run: |
+          curl -sSfL -o /tmp/osv-scanner "https://github.com/google/osv-scanner/releases/download/v${OSV_VERSION}/osv-scanner_linux_amd64"
+          echo "${OSV_SHA256}  /tmp/osv-scanner" | sha256sum -c -
+          install -m 0755 /tmp/osv-scanner /usr/local/bin/osv-scanner
+          osv-scanner --version
+
+      - name: OSV audit gate (pnpm workspace, HIGH/CRITICAL)
+        working-directory: .
+        run: bash scripts/security/audit-osv.sh
+
       - name: Lint gate (ESLint, errors only)
         run: npm run lint
 
