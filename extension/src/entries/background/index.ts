@@ -29,6 +29,7 @@ import { checkBindSession, checkSignSession } from './utils/bind-guard';
 import { createAuthStore } from './utils/auth-store';
 import { verifyRequestAuth } from './utils/verify-request-auth';
 import { createNonceStore } from './utils/nonce-store';
+import { isPanelOrigin } from './utils/panel-origin';
 
 // Gray switch: verify + log auth on sensitive handlers, but only reject when true.
 // TODO(security): flip to true (and set VITE_ENFORCE_AUTH=true) only after ENFORCE_AUTH
@@ -356,6 +357,9 @@ messager.on(SealxTopic.CLOSE, async (request: SealxRequest) => {
 })
 
 messager.on(SealxTopic.BIND_PK, async (request: SealxRequest<{ pk: string, userId: string, host: string }>) => {
+    if (!isPanelOrigin(request)) {
+        return signingFailure(new SigningError('AUTH_INVALID', 'Request rejected: sensitive operations must originate from the SealX panel.'))
+    }
     const authErr = await verifySensitiveAuth(request)
     if (authErr && ENFORCE_AUTH) {
         return signingFailure(new SigningError('AUTH_INVALID', 'Request authentication failed. Please unlock SealX again.'))
@@ -369,6 +373,9 @@ messager.on(SealxTopic.BIND_PK, async (request: SealxRequest<{ pk: string, userI
 }, MessageChannel.POPUP)
 
 messager.on(SealxTopic.RESET_PIN, async (request: SealxRequest<{ address: string, old: string, pin: string }>) => {
+    if (!isPanelOrigin(request)) {
+        throw new Error('Request rejected: sensitive operations must originate from the SealX panel.')
+    }
     const res = await resetSealxPin(request.payload.address, request.payload.old, request.payload.pin)
     revokeAllSessionSecrets()
     sessionStore.getState().clearAllSession()
@@ -409,6 +416,9 @@ messager.on(SealxTopic.SET_SCREEN_OFF_TIMER, async (request: SealxRequest<number
  * @returns Promise resolving to boolean indicating if PIN is valid
  */
 messager.on(SealxTopic.CHECK_PIN, async (request: SealxRequest<string>) => {
+    if (!isPanelOrigin(request)) {
+        throw new Error('Request rejected: sensitive operations must originate from the SealX panel.')
+    }
     return await checkPin(request.payload)
 })
 
@@ -418,6 +428,9 @@ messager.on(SealxTopic.CHECK_PIN, async (request: SealxRequest<string>) => {
  * locates by either id and upgrades atomically. Idempotent, best-effort.
  */
 messager.on(SealxTopic.KEY_MIGRATE, async (request: SealxRequest<{ pin: string, oldPin: string }>) => {
+    if (!isPanelOrigin(request)) {
+        throw new Error('Request rejected: sensitive operations must originate from the SealX panel.')
+    }
     return await migratePrivateKey(request.payload.pin, request.payload.oldPin)
 })
 
@@ -436,6 +449,9 @@ messager.on(SealxTopic.CHECK_SESSION_EXPIRED, async (_request: SealxRequest<{ us
  * @returns Promise resolving to the wallet initialization result
  */
 messager.on(SealxTopic.INITIALIZE, async (request: SealxRequest<string>) => {
+    if (!isPanelOrigin(request)) {
+        throw new Error('Request rejected: sensitive operations must originate from the SealX panel.')
+    }
     return await initialize(request.payload)
 })
 
@@ -445,6 +461,11 @@ messager.on(SealxTopic.INITIALIZE, async (request: SealxRequest<string>) => {
  * @returns Promise resolving to the generated session
  */
 messager.on(SealxTopic.LOGIN, async (request: SealxRequest<{ userId?: string, host?: string, pin: string }>) => {
+    // The LOGIN reply carries the session-scoped auth secret. It must never reach a web page:
+    // only the extension panel (no transport tabId) may trigger a login / secret issuance.
+    if (!isPanelOrigin(request)) {
+        throw new Error('Request rejected: login must originate from the SealX panel.')
+    }
     console.warn('[TRACE-CONNECT:BG] LOGIN handler', {
         payloadHost: request.payload.host,
         payloadUserId: request.payload.userId,
@@ -469,6 +490,9 @@ messager.on(SealxTopic.IMPORT_KEY, async (request: SealxRequest<{
     ecSession: string
     tpPin: string
 }>) => {
+    if (!isPanelOrigin(request)) {
+        throw new Error('Request rejected: sensitive operations must originate from the SealX panel.')
+    }
     // Verify PIN correctness
     const isPinValid = await checkPin(request.payload.pin)
     if (!isPinValid) {
@@ -518,6 +542,9 @@ messager.on(SealxTopic.PK_HEX, async (request: SealxRequest<{
     expire?: number,
     sessionId?: string
 }>) => {
+    if (!isPanelOrigin(request)) {
+        throw new Error('Request rejected: sensitive operations must originate from the SealX panel.')
+    }
     try {
         const { pin, host = '', userId = '', expire = 0, sessionId = '' } = request.payload
         const hex = await pkHex(pin, host, userId, expire, sessionId)
@@ -645,6 +672,9 @@ const checkPin = async (pin: string) => {
 
 
 messager.on(SealxTopic.SIGN, async (request: SealxRequest<{ host: string, userId: string, signContent: Eip712Struct }>) => {
+    if (!isPanelOrigin(request)) {
+        return signingFailure(new SigningError('AUTH_INVALID', 'Request rejected: sensitive operations must originate from the SealX panel.'))
+    }
     const authErr = await verifySensitiveAuth(request)
     if (authErr && ENFORCE_AUTH) {
         return signingFailure(new SigningError('AUTH_INVALID', 'Request authentication failed. Please unlock SealX again.'))

@@ -79,7 +79,13 @@ Notes on the auth secret:
 - It is **per-`sessionId`**, issued at PIN login.
 - It lives **only in `chrome.storage.session`** (cleared on browser close), **never** on
   disk.
-- It is **never returned to the page** or the SDK.
+- It is **never returned to the page** or the SDK. The `LOGIN` reply that carries it is
+  restricted to panel-origin requests (`isPanelOrigin`, i.e. no transport `tabId`, so a
+  content-script-forwarded page request is rejected before any secret is issued). All
+  identity/PIN/secret handlers (`LOGIN`, `BIND_PK`, `SIGN`, `PK_HEX`, `RESET_PIN`,
+  `CHECK_PIN`, `KEY_MIGRATE`, `INITIALIZE`, `IMPORT_KEY`, `VERIFY_TEMP_CODE`) share this
+  guard, so a web page cannot forge `sender:'popup'` to reach them — the content-stamped
+  `header.tabId` always reveals page origin.
 
 ## Known release follow-ups
 
