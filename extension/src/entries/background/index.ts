@@ -520,6 +520,9 @@ messager.on(SealxTopic.VERIFY_TEMP_CODE, async (request: SealxRequest<{
     tpPin: string,
     ecSession: string
 }>) => {
+    if (!isPanelOrigin(request)) {
+        throw new Error('Request rejected: sensitive operations must originate from the SealX panel.')
+    }
     try {
         const session = await decodeSession(request.payload.tpPin, request.payload.ecSession)
         const privateKey: string | null = await decodeSessionPrivateKey(session)
