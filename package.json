@@ -15,7 +15,7 @@
     "main": "index.js",
     "scripts": {
         "test": "test",
-        "prepare": "bash scripts/security/install-hooks.sh || true",
+        "prepare": "bash scripts/security/install-hooks.sh",
         "security:secrets": "bash scripts/security/audit-secrets.sh",
         "security:deps": "bash scripts/security/audit-deps.sh",
         "security:code": "bash scripts/security/audit-code.sh",
