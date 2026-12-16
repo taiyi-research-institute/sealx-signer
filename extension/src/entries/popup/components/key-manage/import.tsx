@@ -207,7 +207,9 @@ export const KeyImport = () => {
                 // Give user time to see success message
             }
         } catch (err) {
-            console.error('Import failed:', err, userPin, tpPin)
+            // Never log the raw login PIN or recovery password: the console persists across
+            // sessions in devtools and is copied into bug reports. Log the failure shape only.
+            console.error('Import failed:', err instanceof Error ? err.name : 'UnknownError')
             const errorMessage = err instanceof Error
                 ? err.message.includes('permission')
                     ? 'Permission denied. Please check your PIN and try again.'

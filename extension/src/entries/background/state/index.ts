@@ -8,6 +8,14 @@ import {
     onPinSuccess,
     onPinFailure,
 } from "../utils/pin-throttle";
+import {
+    EMPTY_BUNDLE_THROTTLE,
+    normalizeBundleThrottle,
+    applyBundleLockCheck,
+    onBundleSuccess,
+    onBundleFailure,
+    type BundleThrottleState,
+} from "../utils/bundle-throttle";
 import { mergeUserRecord, shouldPersistUser } from "../utils/user-record";
 import { createAuthStore } from "../utils/auth-store";
 
@@ -297,22 +305,67 @@ function serializeThrottle<T>(run: () => Promise<T>): Promise<T> {
     return p
 }
 
-const assertPinNotLocked = () => serializeThrottle(async () => {
+export const assertPinNotLocked = () => serializeThrottle(async () => {
     const s = await loadThrottle()
     const { state, locked, remaining } = applyLockCheck(s, Date.now())
     if (state !== s) await saveThrottle(state)
     if (locked) throw new Error(`PIN locked. Remaining: ${remaining} minutes`)
 })
 
-const recordPinSuccess = () => serializeThrottle(async () => {
+export const recordPinSuccess = () => serializeThrottle(async () => {
     await saveThrottle(onPinSuccess())
 })
 
-const recordPinFailure = () => serializeThrottle(async () => {
+export const recordPinFailure = () => serializeThrottle(async () => {
     const s = await loadThrottle()
     await saveThrottle(onPinFailure(s, Date.now()))
 })
 // --- End rate limiting ---
+
+// --- Recovery-password (tpPin) brute-force limiting (PERSISTENT, separate bucket) ---
+// VERIFY_TEMP_CODE authenticates an export bundle with the recovery password; unlike the login
+// PIN it had NO attempt limit while every miss costs ~1.9M PBKDF2 rounds. This is a single global
+// bucket (the wallet is single-key, so there is one live bundle to protect) persisted to
+// chrome.storage.local so it survives SW restarts, mirroring the PIN throttle above.
+const BUNDLE_THROTTLE_KEY = 'sealx-bundle-throttle'
+let _bundleThrottle: BundleThrottleState | null = null
+
+async function loadBundleThrottle(): Promise<BundleThrottleState> {
+    if (_bundleThrottle) return _bundleThrottle
+    try {
+        const stored = await chrome.storage.local.get(BUNDLE_THROTTLE_KEY)
+        _bundleThrottle = normalizeBundleThrottle(stored?.[BUNDLE_THROTTLE_KEY])
+    } catch {
+        _bundleThrottle = { ...EMPTY_BUNDLE_THROTTLE }
+    }
+    return _bundleThrottle
+}
+
+async function saveBundleThrottle(next: BundleThrottleState): Promise<void> {
+    _bundleThrottle = next
+    try {
+        await chrome.storage.local.set({ [BUNDLE_THROTTLE_KEY]: next })
+    } catch {
+        /* persistence is best-effort; in-memory value still guards this SW instance */
+    }
+}
+
+export const assertBundleNotLocked = () => serializeThrottle(async () => {
+    const s = await loadBundleThrottle()
+    const { state, locked, remaining } = applyBundleLockCheck(s, Date.now())
+    if (state !== s) await saveBundleThrottle(state)
+    if (locked) throw new Error(`Recovery password locked. Remaining: ${remaining} minutes`)
+})
+
+export const recordBundleSuccess = () => serializeThrottle(async () => {
+    await saveBundleThrottle(onBundleSuccess())
+})
+
+export const recordBundleFailure = () => serializeThrottle(async () => {
+    const s = await loadBundleThrottle()
+    await saveBundleThrottle(onBundleFailure(s, Date.now()))
+})
+// --- End recovery-password rate limiting ---
 
 /**
  * Initializes SealX by creating a new wallet and encrypting its private key
@@ -526,7 +579,19 @@ export const getSealxPkRecord = async (pin: string, legacyMaterial?: string) => 
  *
  * @returns the migrated (or existing) record, or null if there's nothing to migrate
  */
-export const migratePrivateKey = async (pin: string, oldPin: string): Promise<PrivateKeyStoreRecord | null> => {
+/**
+ * Outcome of a pepper migration, as an OPAQUE status string. Callers must not branch on it in a
+ * way that reveals whether the supplied old PIN material was correct: a wrong PIN and an internal
+ * failure both collapse to 'failed'. The real protection against probing is that the decrypt is
+ * now covered by the same persisted PIN throttle as every other PIN-verifying entry point.
+ */
+export type MigrateStatus = 'current' | 'migrated' | 'none' | 'failed'
+
+export const migratePrivateKey = async (pin: string, oldPin: string): Promise<MigrateStatus> => {
+    // This path performs a full decryption with `oldPin`, so it must share the PIN throttle:
+    // before this, KEY_MIGRATE was the only PIN-verifying entry point with no assertPinNotLocked /
+    // recordPinFailure / recordPinSuccess accounting.
+    await assertPinNotLocked()
     // Both arguments are pin MATERIALS supplied by the panel (hashPin / hashPinLegacy of the same
     // user PIN) — the only way to address both the pre- and post-rotation record ids.
     const newId = recordIdFromMaterial(pin)
@@ -536,26 +601,35 @@ export const migratePrivateKey = async (pin: string, oldPin: string): Promise<Pr
     try {
         // Already on the current pepper (or a brand-new install): nothing to do.
         const current = await db.getItem<PrivateKeyStoreRecord>(newId)
-        if (current) return current
-        if (newId === legacyId) return null
+        if (current) return 'current'
+        if (newId === legacyId) return 'none'
 
         const legacy = await db.getItem<PrivateKeyStoreRecord>(legacyId)
-        if (!legacy) return null // no record under either id yet
+        if (!legacy) return 'none' // no record under either id yet
 
-        // Decrypt with the LEGACY material (the record was written under it).
-        const pk = await decodeEncryptedPrivateKey(legacy, oldPin, legacy.address)
+        // Decrypt with the LEGACY material (the record was written under it). A failure here is a
+        // wrong PIN, so it is counted — exactly once per call, never per candidate.
+        let pk: string
+        try {
+            pk = await decodeEncryptedPrivateKey(legacy, oldPin, legacy.address)
+        } catch {
+            await recordPinFailure()
+            return 'failed'
+        }
+        await recordPinSuccess()
+
         // Re-encrypt under the CURRENT pepper/KDF (encodePrivateKey stamps the new
         // pepperVersion) → new id derived from the current material.
         const upgraded = await encodePrivateKey(legacy.address, pk, pin)
         if (upgraded.id !== newId) {
             console.warn('[pepper-migration] unexpected new id; aborting', legacy.address)
-            return legacy
+            return 'failed'
         }
         // Prove the replacement decrypts BEFORE touching the old record.
         const verify = await decodeEncryptedPrivateKey(upgraded, pin, upgraded.address)
         if (verify !== pk) {
             console.warn('[pepper-migration] verification mismatch; keeping legacy record', legacy.address)
-            return legacy
+            return 'failed'
         }
 
         await withDbLock(async () => {
@@ -570,10 +644,10 @@ export const migratePrivateKey = async (pin: string, oldPin: string): Promise<Pr
         })
         await markPepperVersion()
         console.log('[pepper-migration] migrated private-key record', legacy.address, 'to current pepper')
-        return upgraded
+        return 'migrated'
     } catch (err) {
         console.warn('[pepper-migration] failed; keeping legacy record', err)
-        return null
+        return 'failed'
     } finally {
         db.close()
     }
@@ -765,10 +839,14 @@ export const pkHex = async (pin: string, host: string = '', userId: string = '',
         throw new PinError()
     }
     const pk = await getPrivateKey(pin)
+    // Previously returned '' here, which the export flow happily wrote into a bundle that could
+    // never import ("Import key failed"). Fail loudly instead of producing an empty backup.
+    if (!pk) {
+        throw new PinError()
+    }
     const k = CryptoJS.SHA256(`sealx-export-v1:${sessionId}:${host}:${userId}:${expire}`).toString(CryptoJS.enc.Hex)
-    const pkObj = pk ? (await encodePrivateKey(address, pk, k)) : null
-    const pkHexStr = pkObj ? strToHex(JSON.stringify(pkObj)) : ''
-    return pkHexStr
+    const pkObj = await encodePrivateKey(address, pk, k)
+    return strToHex(JSON.stringify(pkObj))
 }
 
 

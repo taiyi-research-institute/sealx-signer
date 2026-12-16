@@ -18,10 +18,13 @@ export interface PrivateKey {
  * Represents the final stored record of an encrypted private key.
  * Contains the double-encrypted data and all required decryption parameters.
  * 
- * @property id - Wallet address serving as unique identifier (hex string)
+ * @property id - Record key: SHA256(pin material), where material = hashPin(userPin). It is NOT
+ *   the wallet address (see `address`), and it changes when the pepper rotates — which is why
+ *   migration addresses records by material-derived id, not by address.
  * @property encrypted - Double-encrypted private key data (hex string)
  * @property iv - Initialization vector for outer encryption layer (hex string)
  * @property slat - Salt used in address-specific key derivation (hex string)
+ * @property address - The wallet address (plaintext; used as an input to the outer key derivation)
  * 
  * @note The 'slat' property name is intentionally spelled this way for backward compatibility
  */

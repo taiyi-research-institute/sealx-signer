@@ -185,6 +185,33 @@ test('SET_SCREEN_OFF_TIMER validates before persisting (auto-lock regression)', 
   assert.doesNotMatch(setTimer.body, /setSealxSessionTimeout\(request\.payload\)/);
 });
 
+test('KEY_MIGRATE is throttle-accounted (was an unthrottled PIN oracle)', () => {
+  // KEY_MIGRATE does a full decrypt with the supplied old material; before this it was the only
+  // PIN-verifying entry point with no assertPinNotLocked/recordPinFailure accounting, and its
+  // return value discriminated a correct old PIN. The accounting now lives in migratePrivateKey.
+  const stateSrc = readFileSync(
+    new URL('../src/entries/background/state/index.ts', import.meta.url),
+    'utf8',
+  );
+  const migrate = stateSrc.slice(
+    stateSrc.indexOf('export const migratePrivateKey'),
+    stateSrc.indexOf('const markPepperVersion'),
+  );
+  assert.match(migrate, /await assertPinNotLocked\(\)/);
+  assert.match(migrate, /recordPinFailure\(\)/);
+  assert.match(migrate, /recordPinSuccess\(\)/);
+  // Must return the opaque status union, never the record (whose presence reveals "right PIN").
+  assert.match(migrate, /Promise<MigrateStatus>/);
+  assert.doesNotMatch(migrate, /Promise<PrivateKeyStoreRecord/);
+});
+
+test('VERIFY_TEMP_CODE is throttle-accounted (recovery-password oracle)', () => {
+  const verify = registrations().find((r) => r.value === 'verify-temp-code');
+  assert.match(verify.body, /assertBundleNotLocked\(\)/);
+  assert.match(verify.body, /recordBundleSuccess\(\)/);
+  assert.match(verify.body, /recordBundleFailure\(\)/);
+});
+
 test('GET_SCREEN_OFF_TIMER and CHECK_SESSION_EXPIRED are panel-gated', () => {
   assert.match(registrations().find((r) => r.value === 'get-screen-off-timer').body, /isTopicAllowed\(/);
   assert.match(registrations().find((r) => r.value === 'check-session-expired').body, /isTopicAllowed\(/);

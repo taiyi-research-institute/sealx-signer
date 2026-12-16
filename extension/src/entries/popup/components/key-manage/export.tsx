@@ -36,7 +36,7 @@ export const KeyExport = () => {
     const [closeEye, setCloseEye] = useState<boolean>(true)
     const [closeEyeConfirm, setCloseEyeConfirm] = useState<boolean>(true)
     const [directoryPath, setDirectoryPath] = useState('')
-    const [directoryHandle, setDirectoryHandle] = useState<FileSystemFileHandle | null>(null)
+    const [directoryHandle, setDirectoryHandle] = useState<FileSystemDirectoryHandle | null>(null)
     const [showPinModal, setShowPinModal] = useState<boolean>(false)
     const [isAuthing, setIsAuthing] = useState<boolean>(false)
     const [exportMethod, setExportMethod] = useState<'local' | 'google-drive'>('local')
@@ -113,11 +113,12 @@ export const KeyExport = () => {
             const dirHandle = await window.showDirectoryPicker({
                 mode: 'readwrite'
             })
-            // Verify we can actually access the directory
-            const fileHandle = await dirHandle.getFileHandle('sealx.key', { create: true })
-            setDirectoryHandle(fileHandle)
-            const file = await fileHandle.getFile()
-            setDirectoryPath(`${dirHandle.name}/${file.name} (selected)`)
+            // Only remember the directory here. Do NOT getFileHandle(..., {create:true}) yet:
+            // that creates (and truncates) sealx.key the moment the user picks a folder, which
+            // wipes an existing backup before the new one is even produced. The file is created
+            // at write time instead (see handleExportWithPin).
+            setDirectoryHandle(dirHandle)
+            setDirectoryPath(`${dirHandle.name}/sealx.key (selected)`)
         } catch (err: unknown) {
             console.error('Error selecting directory:', err)
             setDirectoryPath('')
@@ -143,7 +144,7 @@ export const KeyExport = () => {
         try {
             // 0. Upgrade any legacy-pepper record to the current pepper before export.
             await migrateSessionKey(userPin)
-            // 1. 调用pkHex获取加密的私钥
+                // 1. 调用pkHex获取加密的私钥
             const encryptedPk = await pkHex(
                 userPin,
                 session?.host || '',
@@ -151,11 +152,22 @@ export const KeyExport = () => {
                 session?.expire || 0,
                 session?.sessionId || ''
             )
+            // H5 guard: pkHex used to return '' silently when no key was found, producing a
+            // bundle that could never import ("Import key failed"). Fail loudly instead.
+            if (!encryptedPk) {
+                setError('Export failed: no private key found for this PIN.')
+                return
+            }
 
             // 2. 创建新的session对象，包含pk字段
             const updatedSession = {
                 ...session!,
-                pk: encryptedPk
+                pk: encryptedPk,
+                // Marks which inner KDF this bundle uses. decodeSessionPrivateKey
+                // (core/utils/helper.ts:39) only skips its MD5-era fallback when this is set;
+                // without it every wrong password pays ~1.9M extra PBKDF2 rounds (sha256 inner
+                // attempt + md5 attempt) and the fallback can never be retired.
+                pkKdf: 'sha256-v1' as const,
             }
 
             // 3. 使用临时密码加密更新后的session
@@ -168,7 +180,12 @@ export const KeyExport = () => {
                     return
                 }
 
-                const writable = await directoryHandle.createWritable()
+                // Create/replace the file only now that we have the payload. Writing to a
+                // temporary name and swapping would need a directory-level rename; creating the
+                // handle at write time already stops the selection-time truncation of an older
+                // backup, which was the H5 concern.
+                const fileHandle = await directoryHandle.getFileHandle('sealx.key', { create: true })
+                const writable = await fileHandle.createWritable()
                 await writable.write(encoded)
                 await writable.close()
 

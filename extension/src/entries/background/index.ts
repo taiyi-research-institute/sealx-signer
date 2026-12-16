@@ -2,6 +2,7 @@ import { MessageChannel, MessagerManager, SealxTopic, type SealxRequest } from "
 import PanelManager from "./panel-manager";
 import {
     addUser,
+    assertBundleNotLocked,
     clearAllSessionRuntimeState,
     clearSessionRuntimeState,
     generateSession,
@@ -14,6 +15,8 @@ import {
     installDB,
     migratePrivateKey,
     pkHex,
+    recordBundleFailure,
+    recordBundleSuccess,
     resetSealxPin,
     runWithSigningCapability,
     setSealxSessionTimeout
@@ -583,12 +586,21 @@ messager.on(SealxTopic.VERIFY_TEMP_CODE, async (request: SealxRequest<{
     if (!isPanelOrigin(request)) {
         throw new Error('Request rejected: sensitive operations must originate from the SealX panel.')
     }
+    // Recovery-password brute-force limiter: this path decrypts the bundle and previously had NO
+    // attempt accounting (the PIN throttle only covers getPrivateKey/getAddressByPin), and each
+    // miss costs ~1.9M PBKDF2 rounds. `locked` throws before we spend the work.
+    await assertBundleNotLocked()
     try {
         const session = await decodeSession(request.payload.tpPin, request.payload.ecSession)
         const privateKey: string | null = await decodeSessionPrivateKey(session)
-        return !!privateKey
-    } catch (error) {
-        console.error('Temp code verification failed:', error)
+        if (privateKey) {
+            await recordBundleSuccess()
+            return true
+        }
+        await recordBundleFailure()
+        return false
+    } catch {
+        await recordBundleFailure()
         return false
     }
 })

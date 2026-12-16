@@ -93,9 +93,10 @@ export const Password = ({
 
   useEffect(() => {
     const normalizedPassword = password.slice(0, 6);
+    // Length only — this trace used to print the whole PIN (from/to) on every prop change.
     console.warn('[TRACE-CONNECT:PWD] password prop changed', {
-      from: passwordRef.current,
-      to: normalizedPassword,
+      fromLength: passwordRef.current.length,
+      toLength: normalizedPassword.length,
       requiresClickToType,
       isActivationPending,
     });
@@ -302,7 +303,6 @@ export const Password = ({
       }
       passwordRef.current = nextPassword;
       setDraftPassword(nextPassword);
-      //   console.warn('[TRACE-CONNECT:PWD] emitPasswordChange', { value, nextPassword, readonly, isActivationPending })
       onChange?.(nextPassword);
       requestAnimationFrame(focusInput);
     },
@@ -325,7 +325,8 @@ export const Password = ({
     const handleRelayedKeyDown = (message: Record<string, unknown>) => {
       if (message?.type !== 'sealx-pin-keydown') return;
       const key = typeof message.key === 'string' ? message.key : '';
-      console.log('[Password:relayedKey] received via relay:', key);
+      // Do NOT log `key`: on this path every character IS a PIN character, so this line used to
+      // print the whole PIN to the console, one char at a time, on every fullscreen unlock.
 
       if (/^[a-zA-Z0-9]$/.test(key)) {
         appendCharacter(key);
@@ -349,9 +350,10 @@ export const Password = ({
       if (isOwnInput) return;
       if (isEditableTarget && !isInsidePassword) return;
 
+      // Keys and the accumulated PIN are never logged: this handler sees every PIN keystroke.
       console.warn('[TRACE-CONNECT:PWD] handleGlobalKeyDown', {
-        key: event.key,
-        currentPassword: passwordRef.current,
+        isalnumKey: /^[a-zA-Z0-9]$/.test(event.key),
+        passwordLength: passwordRef.current.length,
         isOwnInput,
         isInsidePassword,
         isEditableTarget,
