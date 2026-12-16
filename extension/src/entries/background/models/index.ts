@@ -106,4 +106,19 @@ export type SealxBaseInfo = {
     }
     /** @deprecated numeric generation, superseded by pepperKind. Kept for reading old rows. */
     pepperVersion?: number
+    /**
+     * What the PANEL most recently thought of the login PIN, reported during a successful unlock
+     * (the SW never sees a raw PIN, so it cannot rate one itself). Drives the post-login advisory
+     * for a PIN the user chose BEFORE this build existed; `pinPrompts` is the soft nag cap.
+     * A PIN is only rated when the panel HAS it: a successful login (and, incidentally, a PIN reset,
+     * which lands on Home right after). Wallet creation is not — the base-info row does not exist
+     * yet at that point — so a freshly created weak PIN is first rated at its first unlock, and the
+     * dialog's "Use it anyway" parks `pinPrompts` at the cap so it is not re-nagged.
+     */
+    pinPolicy?: {
+        level: 'weak' | 'fair' | 'strong'
+        reasons: string[]
+        reportedAt: number
+        pinPrompts: number
+    }
 };

@@ -157,8 +157,10 @@ test('the set/reset screens auto-submit at PIN_LENGTH, not a hardcoded 6', () =>
 test('a weak PIN asks once and can always be accepted', () => {
     for (const [name, src, action, relay] of [
         // `action` is the terminal call; `relay` is the function that reaches it from here.
-        ['initialize', INITIALIZE, 'initializeSealx(', 'runInitialization(value)'],
-        ['reset-pin', RESET, 'resetSealxPin(', 'applyReset(value)'],
+        // reset-pin passes an extra flag through its relay (the PIN was acknowledged), so match
+        // the call prefix rather than an exact argument list.
+        ['initialize', INITIALIZE, 'initializeSealx(', /runInitialization\(value/],
+        ['reset-pin', RESET, 'resetSealxPin(', /applyReset\(value/],
     ]) {
         assert.match(src, /evaluatePin\(value\)\.level === 'weak'/, `${name} must rate the PIN`);
         assert.match(src, /setWeakConfirm\(true\)/, `${name} must ask`);
@@ -168,12 +170,12 @@ test('a weak PIN asks once and can always be accepted', () => {
         const accept = src.slice(src.indexOf('const acceptWeakPin'), src.indexOf('const rejectWeakPin'));
         const reject = src.slice(src.indexOf('const rejectWeakPin'));
         assert.ok(
-            accept.includes(relay) || accept.includes(action),
+            relay.test(accept) || accept.includes(action),
             `${name}: accepting a weak PIN must reach ${relay}`,
         );
         assert.ok(src.includes(action), `${name}: ${action} must still be called somewhere`);
         assert.equal(reject.includes(action), false, `${name}: cancelling must not reach ${action}`);
-        assert.equal(reject.includes(relay), false, `${name}: cancelling must not reach ${relay}`);
+        assert.equal(relay.test(reject), false, `${name}: cancelling must not reach ${relay}`);
     }
 });
 

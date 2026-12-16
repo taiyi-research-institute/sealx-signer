@@ -43,6 +43,7 @@ test('securityStatus folds both decisions and exposes both badge tails', () => {
     });
     assert.deepEqual(needBoth, {
         needsUpgrade: true, upgradeBadge: false, needsReexport: true, reexportBadge: false,
+        needsPinChange: false, pinBadge: false,
     });
 
     const badgeOnly = securityStatus({
@@ -51,6 +52,7 @@ test('securityStatus folds both decisions and exposes both badge tails', () => {
     });
     assert.deepEqual(badgeOnly, {
         needsUpgrade: false, upgradeBadge: false, needsReexport: false, reexportBadge: true,
+        needsPinChange: false, pinBadge: false,
     });
 
     // Legacy wallet, prompts exhausted: no interrupt, but the badge must stay lit.
@@ -60,6 +62,7 @@ test('securityStatus folds both decisions and exposes both badge tails', () => {
     });
     assert.deepEqual(cappedUpgrade, {
         needsUpgrade: false, upgradeBadge: true, needsReexport: false, reexportBadge: false,
+        needsPinChange: false, pinBadge: false,
     });
 
     const nothing = securityStatus({
@@ -67,6 +70,7 @@ test('securityStatus folds both decisions and exposes both badge tails', () => {
     });
     assert.deepEqual(nothing, {
         needsUpgrade: false, upgradeBadge: false, needsReexport: false, reexportBadge: false,
+        needsPinChange: false, pinBadge: false,
     });
 });
 

@@ -2,7 +2,7 @@
 import './styles.css';
 import { Password } from '../password';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { checkPin, resetSealxPin } from '@src/core/background';
+import { checkPin, reportPinPolicy, resetSealxPin } from '@src/core/background';
 import { useSealXNavigate } from '../../hooks/useSealXNavigate';
 import { useGlobalContext } from '@src/hooks/useGlobalContext';
 // import { localStorageWrapper } from 'sealx-core';
@@ -129,9 +129,17 @@ export default function ResetPin() {
 
     }, [oldPasswordPass, setAttempt, maxAttempt, attempt, maxLockTime, setLockTime, logout, setOld])
 
-    const applyReset = useCallback(async (value: string) => {
+    const applyReset = useCallback(async (value: string, acknowledged = false) => {
         const res = await resetSealxPin(address, old, value)
         if (res) {
+            // Refresh the stored verdict for the PIN just set: a weak/fair one keeps the advisory
+            // armed, a strong one sends nothing (the SW keeps no rating). `acknowledged` says the
+            // user has already seen the reason in the dialog, so a knowingly-weak PIN gets the quiet
+            // badge instead of the Home interrupt on the very next login.
+            const assessment = evaluatePin(value)
+            if (assessment.level !== 'strong') {
+                reportPinPolicy({ level: assessment.level, reasons: assessment.reasons, acknowledged }).catch(() => {})
+            }
             // 自动登录
             navigate('/', { replace: true })
             setAddress(res)
@@ -165,7 +173,7 @@ export default function ResetPin() {
         setWeakConfirm(false)
         setPendingPin('')
         setWeakAccepted(true)
-        await applyReset(value)
+        await applyReset(value, true)
     }, [pendingPin, applyReset])
 
     const rejectWeakPin = useCallback(() => {

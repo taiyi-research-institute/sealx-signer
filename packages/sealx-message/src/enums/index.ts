@@ -51,6 +51,9 @@ export enum SealxTopic {
     /** Record that a security prompt was shown, so the SW can cap nagging (panel-only) */
     RECORD_SECURITY_PROMPT = 'record-security-prompt',
 
+    /** Report the PIN strength the panel just measured, for the post-login advisory (panel-only) */
+    RECORD_PIN_POLICY = 'record-pin-policy',
+
     /** Initialize the SealX service */
     INITIALIZE = 'initialize',
 

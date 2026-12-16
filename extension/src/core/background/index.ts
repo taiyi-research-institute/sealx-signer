@@ -286,24 +286,48 @@ export const pkHex = async (
 export const getSecurityStatus = async (): Promise<{
     needsUpgrade: boolean; upgradeBadge: boolean;
     needsReexport: boolean; reexportBadge: boolean;
+    needsPinChange: boolean; pinBadge: boolean;
 }> => {
+    const quiet = {
+        needsUpgrade: false, upgradeBadge: false,
+        needsReexport: false, reexportBadge: false,
+        needsPinChange: false, pinBadge: false,
+    }
     try {
         return await sendMessage<{
             needsUpgrade: boolean; upgradeBadge: boolean;
             needsReexport: boolean; reexportBadge: boolean;
+            needsPinChange: boolean; pinBadge: boolean;
         }>(true, SealxTopic.GET_SECURITY_STATUS)
     } catch {
-        return { needsUpgrade: false, upgradeBadge: false, needsReexport: false, reexportBadge: false }
+        return quiet
     }
 }
 
 /** Tell the SW that a security prompt was shown (or a fresh backup completed), so it can cap the
  * nagging / clear the re-export obligation. Best-effort: never breaks the primary operation. */
-export const recordSecurityPrompt = async (kind: 'upgrade' | 'reexport' | 'backup'): Promise<void> => {
+export const recordSecurityPrompt = async (kind: 'upgrade' | 'reexport' | 'backup' | 'pin'): Promise<void> => {
     try {
         await sendMessage<boolean>({ kind }, SealxTopic.RECORD_SECURITY_PROMPT)
     } catch (error) {
         console.warn('[recordSecurityPrompt] skipped:', error)
+    }
+}
+
+/**
+ * Report the strength of the PIN that just unlocked the wallet, so the SW can offer a PIN change
+ * for one chosen before this build. The raw PIN never leaves the panel — only the verdict and the
+ * reason codes do. Best-effort: an advisory must never break a successful login.
+ */
+export const reportPinPolicy = async (assessment: {
+    level: 'weak' | 'fair' | 'strong';
+    reasons?: string[];
+    acknowledged?: boolean;
+}): Promise<void> => {
+    try {
+        await sendMessage<boolean>(assessment, SealxTopic.RECORD_PIN_POLICY)
+    } catch (error) {
+        console.warn('[reportPinPolicy] skipped:', error)
     }
 }
 

@@ -3,8 +3,7 @@ import { useSealXNavigate } from '../../hooks/useSealXNavigate';
 import { useGlobalContext } from '@src/hooks/useGlobalContext';
 import { usePopupType } from '@src/hooks/usePopupType';
 import { useSessionStore } from '@src/core/state';
-import { getSecurityStatus, recordSecurityPrompt } from '@src/core/background';
-import Button from '@src/components/button';
+import { getSecurityStatus, recordSecurityPrompt } from '@src/core/background';import Button from '@src/components/button';
 import { VersionFooter } from '../version-footer';
 import './styles.css';
 
@@ -36,6 +35,13 @@ const Home: React.FC = () => {
         if (status.needsReexport) {
           await recordSecurityPrompt('reexport');
           if (!cancelled) navigate('/key-export', { state: { reason: 'reexport' } });
+          return;
+        }
+        // Last of the three: the PIN advisory is the only one about a choice the user made before
+        // this build existed, and the other two are about the key's protection rather than the PIN's.
+        if (status.needsPinChange) {
+          await recordSecurityPrompt('pin');
+          if (!cancelled) navigate('/reset-pin', { state: { reason: 'weak-pin' } });
         }
       } catch {
         /* status is advisory; never block Home */

@@ -155,6 +155,17 @@ while the blocking delta scans stay green for commits that don't introduce a new
   silently mangling a pasted value into a different PIN than the user meant. Proofs:
   `extension/test/pin-policy.test.mjs` (including that nothing in the PIN path case-folds, and that
   `SHA256('Ab1234'+pepper)` and `SHA256('ab1234'+pepper)` resolve to different record ids).
+- **A PIN that was weak before this build is re-flagged after login.** The SW never sees a raw PIN,
+  so the PANEL rates it at the one moment it holds one (a successful unlock) and reports only the
+  verdict — level + reason codes, never the PIN or its material — over a panel-only topic (`isPanelOrigin`).
+  `securityStatus` folds that verdict into `needsPinChange`/`pinBadge`, so Home offers "Change PIN" up
+  to `MAX_PROMPTS` and then the Key Management entry point carries it, exactly like the other two
+  advisories; it never blocks signing. A PIN the user has already acknowledged (the creation/reset
+  dialog's "Use it anyway") is recorded with the counter already at the cap, so a knowingly-weak PIN
+  is offered quietly rather than re-nagged, and a verdict older than 120 days expires instead of
+  nagging forever. (Wallet creation itself cannot rate the PIN — base-info does not exist yet — so a
+  freshly created weak PIN is first rated at its first unlock.) Proofs:
+  `extension/test/pin-advisory.test.mjs`.
 - **Known limits / still open:** (1) The backup envelope is now keyed with install-independent
   material (`hashPinLegacy(tempPin)`) so a re-exported bundle survives a reinstall — but it is still
   the v1 shape: the outer KDF is PBKDF2@100k and the inner key mixes in one-time session metadata
@@ -165,8 +176,8 @@ while the blocking delta scans stay green for commits that don't introduce a new
   silent change would make every existing backup un-importable. (2) The
   PIN stays 6 chars for memorability; entropy of the *login* secret is therefore modest — mitigation
   is the per-install pepper (kills precomputation) + 600k KDF + persisted throttle, plus the weak-PIN
-  guidance above — which runs at set time only: a PIN chosen before this build is not yet re-flagged
-  after login. The *backup* secret is the offline-brute-forcable one and is now generated
+  guidance above (set time) and the post-login re-flag for PINs that predate it. The *backup* secret
+  is the offline-brute-forcable one and is now generated
   high-entropy with out-of-band storage (see the bullet above). See RELEASING.md for the
   rollback boundary (records upgraded to `kdfVersion: 2` are not readable by pre-`6628fce` builds).
 - **Background intake is default-deny.** The content-script bridge relays any message

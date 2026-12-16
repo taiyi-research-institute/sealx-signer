@@ -133,7 +133,13 @@ Pre-publish upgrade check (the side panel cannot be driven by Playwright — do 
    the input and let a second attempt through. Paste `My P@ss1234` and confirm the notice says only
    6 letters/numbers were kept. Then verify a mixed-case PIN (`Ab1234`) unlocks, and that
    `ab1234` is **rejected** — the PIN is case-sensitive end to end.
-7. Keep the previous ZIP available until step 2 passes in a staged rollout.
+7. Weak-PIN advisory on an EXISTING wallet (the case this exists for): load the new build over an
+   install whose PIN is `123456`, unlock once — Home must offer "Change PIN", and *declining it* must
+   leave the wallet fully usable. Change it to a mixed-case PIN and confirm the prompt does NOT come
+   back on the next login (the fresh `strong`/new verdict replaces the old `weak`). If you used
+   "Use it anyway" when setting it, Home must go straight to the Key Management badge instead of
+   interrupting; after three declined prompts the interrupt must stop and the badge must remain.
+8. Keep the previous ZIP available until step 2 passes in a staged rollout.
 
 ## Notes
 

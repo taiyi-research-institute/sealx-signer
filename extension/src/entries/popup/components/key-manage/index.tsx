@@ -13,6 +13,7 @@ export const KeyManage = () => {
     // interrupting after MAX_PROMPTS, Key Management keeps offering the action. Never blocks signing.
     const [status, setStatus] = useState<{
         needsUpgrade: boolean; upgradeBadge: boolean; needsReexport: boolean; reexportBadge: boolean;
+        needsPinChange: boolean; pinBadge: boolean;
     } | null>(null)
     useEffect(() => {
         let alive = true
@@ -23,6 +24,7 @@ export const KeyManage = () => {
     }, [])
     const needsUpgrade = !!status && (status.needsUpgrade || status.upgradeBadge)
     const needsBackup = !!status && (status.needsReexport || status.reexportBadge)
+    const needsPinChange = !!status && (status.needsPinChange || status.pinBadge)
     return <div className="key-manage-page">
         <section className="key-manage-card">
             <div className="key-manage-header">
@@ -52,6 +54,17 @@ export const KeyManage = () => {
                 >
                     <span>Your backup predates this key's protection — export a fresh copy and store it offline.</span>
                     <strong>Export ›</strong>
+                </div>
+            )}
+
+            {needsPinChange && (
+                <div
+                    role="status"
+                    className='key-upgrade-banner'
+                    onClick={() => navigate('/reset-pin', { state: { reason: 'weak-pin' } })}
+                >
+                    <span>Your PIN is easy to guess — changing it makes the wallet much harder to brute-force.</span>
+                    <strong>Change PIN ›</strong>
                 </div>
             )}
 

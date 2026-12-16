@@ -34,6 +34,7 @@ import {
     decideUpgradeSeed,
     UPGRADE_STATUS_PENDING,
     UPGRADE_STATUS_DONE,
+    MAX_PROMPTS,
 } from "../utils/upgrade-policy";
 import { recordIdFromMaterial } from "../utils/record-identity";
 import { clampSessionTimeout } from "../utils/request-policy";
@@ -856,10 +857,31 @@ export const getSecurityStatus = async (): Promise<{
             upgradePrompts: pu?.upgradePrompts ?? 0,
             reexportPrompts: pu?.reexportPrompts ?? 0,
             upgradedSinceLastBackup,
+            ...pinAdvisoryState(info),
         })
     } catch (error) {
         console.error('getSecurityStatus failed; hiding prompts:', error)
         return { needsUpgrade: false, needsReexport: false, reexportBadge: false }
+    }
+}
+
+/** The freshness window for a weak-PIN verdict: a stale rating must not resurface indefinitely. */
+const PIN_ADVISORY_FRESHNESS_MS = 120 * 24 * 60 * 60 * 1000
+
+/**
+ * Fold the persisted PIN verdict into the shape the pure policy reads. A verdict simply does not
+ * exist until a build that rates PINs has seen a successful unlock, so there is no "too old to
+ * trust" case to model here — only a freshness window against a stale 'weak' surviving months
+ * after the user changed their PIN (the reset screen reports a fresh verdict).
+ */
+const pinAdvisoryState = (info: SealxBaseInfo | null) => {
+    const pin = info?.pinPolicy
+    return {
+        level: pin?.level,
+        reportedAt: pin?.reportedAt,
+        pinPrompts: pin?.pinPrompts ?? 0,
+        now: Date.now(),
+        freshnessMs: PIN_ADVISORY_FRESHNESS_MS,
     }
 }
 
@@ -932,8 +954,60 @@ export const seedProtectionDetection = async (opts: {
 }
 
 /**
+ * Record what the PANEL thought of the PIN it just unlocked with.
+ *
+ * The SW never receives a raw PIN, so it cannot rate one — the panel rates it during a successful
+ * unlock and reports the verdict here. Only weak/fair are accepted (a 'strong' verdict is a no-op).
+ * `acknowledged` is set when the user has already been shown the reason and chose to keep the PIN
+ * (the creation/reset dialog): the counter is parked at the cap so a knowingly-weak PIN gets the
+ * quiet badge-only treatment instead of being re-nagged. Otherwise an existing counter is preserved
+ * — logging in again must not reset it.
+ */
+export const recordPinPolicyAssessment = async (opts: {
+    level: 'weak' | 'fair'
+    reasons?: string[]
+    acknowledged?: boolean
+}): Promise<void> => {
+    const level = opts?.level === 'weak' ? 'weak' : 'fair'
+    const reasons = Array.isArray(opts?.reasons)
+        ? opts.reasons.filter((r) => typeof r === 'string').slice(0, 8)
+        : []
+    await withDbLock(async () => {
+        const db = sealxTable()
+        try {
+            const info = await db.getItem<SealxBaseInfo>(baseInfoKey)
+            if (!info) return
+            info.pinPolicy = {
+                level,
+                reasons,
+                reportedAt: Date.now(),
+                pinPrompts: opts?.acknowledged ? MAX_PROMPTS : (info.pinPolicy?.pinPrompts ?? 0),
+            }
+            await db.setItem(baseInfoKey, info)
+        } finally {
+            db.close()
+        }
+    })
+}
+
+/** Count a shown weak-PIN advisory against the soft cap. */
+export const recordPinPrompt = async (): Promise<void> => {
+    await withDbLock(async () => {
+        const db = sealxTable()
+        try {
+            const info = await db.getItem<SealxBaseInfo>(baseInfoKey)
+            if (!info?.pinPolicy) return
+            info.pinPolicy = { ...info.pinPolicy, pinPrompts: info.pinPolicy.pinPrompts + 1 }
+            await db.setItem(baseInfoKey, info)
+        } finally {
+            db.close()
+        }
+    })
+}
+
+/**
  * Initializes the base information record for SealX extension
- * 
+ *
  * @returns Promise resolving to the created SealxBaseInfo record
  * @remarks
  * - Sets the current extension version from manifest

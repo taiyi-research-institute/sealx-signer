@@ -19,6 +19,8 @@ import {
     pkHex,
     recordBundleFailure,
     recordBundleSuccess,
+    recordPinPolicyAssessment,
+    recordPinPrompt,
     recordReexportPrompt,
     recordUpgradePrompt,
     resetSealxPin,
@@ -528,6 +530,29 @@ messager.on(SealxTopic.KEY_MIGRATE, async (request: SealxRequest<{ pin: string, 
     return await migratePrivateKey(request.payload.pin, request.payload.oldPin)
 })
 
+messager.on(SealxTopic.RECORD_PIN_POLICY, async (request: SealxRequest<{
+    level: 'weak' | 'fair' | 'strong',
+    reasons?: string[],
+    acknowledged?: boolean,
+}>) => {
+    // Panel-only: the PIN is rated where the raw PIN exists (the panel), and the record it writes is
+    // an advisory. A page must never be able to tell the SW anything about a PIN, nor read this back.
+    if (!isPanelOrigin(request)) {
+        throw new Error('Request rejected: PIN assessment is panel-only.')
+    }
+    // 'strong' is simply "nothing to record" — a fresh login with a strong PIN should not write a row.
+    if (request.payload?.level === 'strong') return true
+    if (request.payload?.level !== 'weak' && request.payload?.level !== 'fair') {
+        throw new Error('Invalid PIN level')
+    }
+    await recordPinPolicyAssessment({
+        level: request.payload.level,
+        reasons: request.payload.reasons,
+        acknowledged: request.payload.acknowledged === true,
+    })
+    return true
+})
+
 /**
  * Panel-facing security status: whether to prompt the pepper protection upgrade and/or a
  * backup re-export. Panel-only (never page-reachable) and read-only, so it carries no secret.
@@ -541,10 +566,11 @@ messager.on(SealxTopic.GET_SECURITY_STATUS, async (request: SealxRequest) => {
 
 /**
  * The panel reports a security-prompt outcome so the SW can enforce the soft cap and later switch
- * to a badge. `kind` is 'upgrade' | 'reexport' | 'backup'. 'backup' clears the re-export obligation
- * (called after a successful export). Panel-only, side-effect-free for pages.
+ * to a badge. `kind` is 'upgrade' | 'reexport' | 'backup' | 'pin'. 'backup' clears the re-export
+ * obligation (called after a successful export); 'pin' counts a shown weak-PIN advisory. Panel-only,
+ * side-effect-free for pages.
  */
-messager.on(SealxTopic.RECORD_SECURITY_PROMPT, async (request: SealxRequest<{ kind: 'upgrade' | 'reexport' | 'backup' }>) => {
+messager.on(SealxTopic.RECORD_SECURITY_PROMPT, async (request: SealxRequest<{ kind: 'upgrade' | 'reexport' | 'backup' | 'pin' }>) => {
     if (!isPanelOrigin(request)) {
         throw new Error('Request rejected: prompt accounting is panel-only.')
     }
@@ -552,6 +578,8 @@ messager.on(SealxTopic.RECORD_SECURITY_PROMPT, async (request: SealxRequest<{ ki
         await markBackupTaken()
     } else if (request.payload?.kind === 'reexport') {
         await recordReexportPrompt()
+    } else if (request.payload?.kind === 'pin') {
+        await recordPinPrompt()
     } else {
         await recordUpgradePrompt()
     }

@@ -2,7 +2,7 @@
 import './styles.css';
 import { Password } from '../password';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { login } from '@src/core/background';
+import { login, reportPinPolicy } from '@src/core/background';
 import messager from '@src/core/messager';
 // import { localStorageWrapper } from 'sealx-core';
 import { useRequestContext } from '@src/hooks/useRequestContextHook';
@@ -12,6 +12,7 @@ import { lockLogin } from '../../state/session';
 import { SealxTopic } from 'sealx-message';
 import type { ReplyFunc } from 'sealx-message';
 import { usePinInputMode } from '../../utils/pinInputMode';
+import { evaluatePin } from '../../utils/pin-policy';
 import { useSessionStore } from '@src/core/state';
 import { resolveRequestIdentity } from '@src/providers/panel-identity';
 import { loginAnimatingRef, loginAnimatingMeta } from '@src/core/state/login-animating';
@@ -180,6 +181,14 @@ export default function Login() {
           });
           if (res) {
             loginDoneRef.current = true;
+            // The SW never sees a raw PIN, so the rating can only happen here — the one moment the
+            // wallet unlocks with the PIN in hand. Only the verdict (level + reason codes) is sent;
+            // the PIN itself never leaves the panel. Best-effort: a failed report must not fail the
+            // login, and 'strong' is a no-op on the SW side.
+            const assessment = evaluatePin(value);
+            if (assessment.level !== 'strong') {
+              reportPinPolicy({ level: assessment.level, reasons: assessment.reasons }).catch(() => {});
+            }
             // login() strips authSecret at the source (core/background); res is secret-free.
             setSession(res);
             messager.session = res;

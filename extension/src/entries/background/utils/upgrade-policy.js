@@ -40,8 +40,37 @@ export function decideReexport(s) {
 }
 
 /**
- * Fold the two decisions into the single status object the panel receives.
- * @param {{walletExists:boolean,onLegacyPepper:boolean,upgradePrompts:number,reexportPrompts:number,upgradedSinceLastBackup:boolean}} state
+ * Should the panel offer a PIN change for a PIN the panel rated as weak or middling?
+ *
+ * The SW never sees a raw PIN, so the PANEL rates it during a successful unlock and reports the
+ * verdict; this decides what to do with that verdict. Three ways to say nothing: no verdict yet
+ * (fresh install, or nobody has unlocked since this build shipped); a `strong` verdict; or a verdict
+ * older than the freshness window, so a stale 'weak' cannot resurface months after the user changed
+ * their PIN. After MAX_PROMPTS the interrupt stops and the Key Management badge carries it.
+ *
+ * @param {object} s
+ * @param {'weak'|'fair'|'strong'} [s.level]   verdict from popup/utils/pin-policy
+ * @param {number} [s.reportedAt]              when the panel wrote the verdict
+ * @param {number} [s.prompts]
+ * @param {number} [s.now]
+ * @param {number} [s.freshnessMs]
+ * @returns {{action:'none'|'prompt'|'badge'}}
+ */
+export function decidePinAdvisory(s) {
+    if (!s?.reportedAt || typeof s.reportedAt !== 'number') return { action: 'none' }
+    // Only the two rating levels the panel can act on. An unknown/absent level is nothing to offer.
+    if (s.level !== 'weak' && s.level !== 'fair') return { action: 'none' }
+    if (typeof s.now === 'number' && typeof s.freshnessMs === 'number'
+        && s.now - s.reportedAt > s.freshnessMs) {
+        return { action: 'none' }
+    }
+    if ((s.prompts ?? 0) >= MAX_PROMPTS) return { action: 'badge' }
+    return { action: 'prompt' }
+}
+
+/**
+ * Fold the three decisions into the single status object the panel receives.
+ * @param {{walletExists:boolean,onLegacyPepper:boolean,upgradePrompts:number,reexportPrompts:number,upgradedSinceLastBackup:boolean,level?:string,reportedAt?:number,pinPrompts?:number,now?:number,freshnessMs?:number}} state
  */
 export function securityStatus(state) {
     const upgrade = decideUpgrade({
@@ -53,11 +82,20 @@ export function securityStatus(state) {
         upgradedSinceLastBackup: state.upgradedSinceLastBackup,
         prompts: state.reexportPrompts,
     })
+    const pin = decidePinAdvisory({
+        level: state.level,
+        reportedAt: state.reportedAt,
+        prompts: state.pinPrompts,
+        now: state.now,
+        freshnessMs: state.freshnessMs,
+    })
     return {
         needsUpgrade: upgrade.action === 'prompt',
         upgradeBadge: upgrade.action === 'badge',
         needsReexport: reexport.action === 'prompt',
         reexportBadge: reexport.action === 'badge',
+        needsPinChange: pin.action === 'prompt',
+        pinBadge: pin.action === 'badge',
     }
 }
 
