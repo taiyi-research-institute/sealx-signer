@@ -60,39 +60,48 @@ pnpm --dir extension build
 - `tsc` 0 error、ESLint 干净、`vite build` 成功，产物含 v2 与迁移代码。
 - 已删除无调用方的 PIN-HMAC 死代码（`deriveHMACKeyFromPIN`/`signMessageWithPIN`/`verifyMessageWithPIN`）及其 `VITE_PBKDF2_SALT`/`LEGACY_PBKDF2_SALT`，因此构建严格守卫只需 `VITE_SEALX_KEY`。
 
-## Step B — 轮换 SEALX_KEY（pepper）
+## Step B — pepper 轮换（已改为「每安装随机 pepper」）
 
-记录 id = `SHA256(hashPin(pin))`，而 `hashPin = SHA256(pin + pepper)`，所以换 pepper 会改变 id。迁移在**有原始 PIN 的 popup 侧**发起（background 只拿得到哈希材料）：
+> 更新（2026-12-16）：原计划的「构建期 env 三件套轮换」已被**每安装随机 pepper**取代——不再有
+> `VITE_SEALX_KEY` / `VITE_SEALX_KEY_VERSION` / `VITE_LEGACY_SEALX_KEY`，构建与 CI 无需任何 pepper 配置。
+> 下面第 3、4 节（启用步骤 / 构建校验）描述的是**已废弃的旧机制**，保留仅作历史说明。
 
-1. popup 在每个带 PIN 的操作前调用 `migrateSessionKey(pin)`，发送 `KEY_MIGRATE { pin: hashPin(pin), oldPin: hashPinLegacy(pin) }`。
-2. background `migratePrivateKey(newM, oldM)`：先按新 id 查（已是新 pepper → 跳过）；否则按旧 id 取出旧记录 → 用**旧材料解密** → 用**新 pepper/KDF 重新加密**（id 变为新 id）→ **先写新记录并验证可解，再删除旧记录**（原子、先存后删，失败绝不丢失可解锁副本）。
-3. `getSealxPkRecord` 在 `SEALX_KEY_VERSION >= 2` 时对旧 id 做回退查找，保证迁移前也能解锁。
-4. 记录与 `base-info` 标记 `pepperVersion` 便于观测/回滚。
+记录 id = `SHA256(hashPin(pin))`，而 `hashPin = SHA256(pin + pepper)`，所以 pepper 改变会改变 id。迁移在
+**持有原始 PIN 的 popup 侧**发起（background 只拿得到哈希材料）：
 
-### 启用步骤
-1. 生成新 pepper，设置仓库 secret `VITE_SEALX_KEY` = 新值。
-2. 设置仓库 variable `VITE_SEALX_KEY_VERSION = 2`（`publish.yml` 会注入）。
-3. （可选）把旧 pepper 也放进 secret `VITE_LEGACY_SEALX_KEY`：旧 pepper 是**公开历史值**，必须随包发布才能迁移老记录，所以它无法真正"隐藏"；但设为 env 可让 `LEGACY_SEALX_KEY` 字面量不再进入源码/包。不设置时走源码里的公开兜底（依然安全，且避免漏配导致锁死老用户）。
-4. 发布。首启后用户的下一次登录/解锁即自动迁移；未迁移期间旧 PIN 仍可用（回退查找 + popup 迁移）。
+1. pepper 现由 `utils/install-pepper.js` 在**安装时**用 `crypto.getRandomValues` 生成，持久化到
+   `chrome.storage.local`，`hashPin` 运行时读取（异步）。全新安装直接落在新 pepper 上。
+2. popup 在每个带 PIN 的操作前调用 `migrateSessionKey(pin)`，发送 `KEY_MIGRATE { pin: hashPin(pin), oldPin: hashPinLegacy(pin) }`。
+3. background `migratePrivateKey(newM, oldM)`：先按新 id 查（已在新 pepper → 跳过）；否则按旧（公开）pepper
+   的 id 取出老记录 → 用**旧材料解密** → 用**新 pepper/KDF 重新加密**（id 变为新 id）→ **先写新记录并验证可解，
+   再把老记录标记 `retired`（墓碑，不删除）**；失败绝不丢失可解锁副本。
+4. 解锁解析按 `[新 pepper 材料, 公开 pepper 材料]` 顺序命中，并用**命中的那个材料**解密；`retired` 行被跳过。
+   因此升级前老用户用同一个 PIN 仍能解锁。
+5. 记录与 `base-info` 标记 `pepperKind`（`install` / `public-legacy`）与 `pepperUpgrade` 便于观测/回滚。
 
-> **为什么旧 key 不能"删掉只放 env"**：轮换后，老用户记录由旧 pepper 派生，扩展**必须持有旧 pepper 才能在解锁时迁移**；删掉兜底且某次漏配 env 会导致 `hashPinLegacy(undefined)` → 老用户无法定位/迁移 → **钱包锁死**。因此采用「env 优先 + 公开值兜底」。
+### 为什么旧公开 pepper 必须继续内置（而非删除或只放 env）
 
-### 构建时强校验（`extension/vite-config/base.ts`，防止老用户无法迁移）
+轮换后老用户记录由旧公开 pepper 派生，扩展**必须持有旧 pepper 才能在解锁时定位并迁移**；删掉它会让所有老用户
+**钱包锁死**。所以 `LEGACY_PEPPER` 作为**定位常量**永久保留（它本就是公开值，不是秘密）。`hashPinLegacy()` 在常量
+缺失时抛错，绝不对 `undefined` 静默派生。
 
-构建会硬失败（throw）的情况：
-- **发布构建缺 `VITE_SEALX_KEY`**（`SEALX_REQUIRE_SECRETS=1`）→ 所有用户锁死。（仅 CI 硬失败；为避免新克隆本地构建受阻，本地走已跟踪的 `.env`）
-- **轮换开启（`VITE_SEALX_KEY_VERSION>=2`）但 `VITE_LEGACY_SEALX_KEY == VITE_SEALX_KEY`** → 旧记录按错误 id 查找，迁移永远失败 → 锁死。（**dev 也失败**）
-- **`VITE_SEALX_KEY_VERSION` 非正整数** → 行为不可控。
+### 威胁模型边界（诚实声明）
 
-非致命提示（warn）：轮换开启但未提供旧 pepper（用公开兜底，迁移仍可用）；发布构建未设 VERSION（按 1 处理）。
-运行期兜底：`hashPinLegacy()` 在旧 pepper 缺失时直接抛错，绝不对 `undefined` 静默派生。
+- **消灭**：跨用户预计算。旧方案 pepper 是全网共享的公开值，攻击者可 `SHA256(pin+pepper)` 算一次匹配所有用户；
+  每安装随机 pepper 让口令派生逐实例唯一，预计算必须在**窃取到具体设备后**逐个进行。
+- **不防御**：整份 profile 被复制（pepper 与密文同机）。此时防线仍是 PIN 熵 + 600k KDF + 持久化限流。
 
-### 已知限制
-轮换前导出的加密私钥包（`ecSession`，`encodeSession` 客户端加密）不在本次迁移范围，轮换后如需导入需重新导出。`SEALX_KEY_VERSION=1`（默认）时旧 pepper 即当前值，迁移为空操作，行为完全向后兼容。
+### 已知限制（Step C 处理）
 
-### 决策记录（2026-12-01）
+- 导出包（`ecSession`）的密钥仍是 `hashPin(tempPin)`，**掺 pepper**。当前导入已尝试「新 pepper 材料 + 公开 pepper
+  材料」两套，故 pepper 切换后旧包仍可导入；但根治方案是 pepper-free 的 **v2 备份格式**（自描述、密钥只从恢复口令
+  派生），见发布计划。
+- `LEGACY_PBKDF2_SALT` 已随无调用方的 PIN-HMAC 死代码删除；`VITE_PBKDF2_SALT` 不再需要。
 
-- 先做 **Step A + Step B 机制**并在默认 `VERSION=1` 下保持零影响；真正"翻转" pepper 仅需设置 secret + `VITE_SEALX_KEY_VERSION=2`（可随时回滚到 1）。
-- 旧导出包（ecSession）：暂不随轮换处理；导入/导出密钥由连接串派生，与 KDF 无关。
-- `LEGACY_PBKDF2_SALT` 已随无调用方的 PIN-HMAC 死代码一并删除；`VITE_PBKDF2_SALT` 不再需要。旧 pepper `LEGACY_SEALX_KEY` 采用 env 优先 + 公开兜底（见上）。
+### 决策记录
+
+- 2026-12-01：先做 Step A + Step B 机制，默认零影响，真正翻转靠 env secret + VERSION=2。
+- 2026-12-16：**改为每安装随机 pepper**，删除 env 三件套与 `vite-config/base.ts` 的构建期 pepper 校验；轮换在用户
+  下次解锁时自动完成（`migrateSessionKey`），墓碑保留使回滚可行；面板「安全升级提示 + 一键确认 + 引导重新导出」
+  为后续 UI 任务。旧导出包暂靠双材料回退兜底，v2 格式后续落地。
 

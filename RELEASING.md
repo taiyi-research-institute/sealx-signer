@@ -50,43 +50,51 @@ pnpm --filter sealx-sdk pack --pack-destination /tmp   # inspect the packed mani
 
 ## Upgrade compatibility (existing installs)
 
-A stored key's primary key is `SHA256(hashPin(userPin)) = SHA256(SHA256(userPin + SEALX_KEY))` —
-the pepper is part of the record id **and** of the PBKDF2 password. So the pepper env values decide
-whether an upgrade is invisible to existing users or bricks them:
+A stored key's primary key is `SHA256(hashPin(userPin)) = SHA256(SHA256(userPin + pepper))` — the
+pepper is part of the record id **and** the PBKDF2 password. The pepper is now **generated
+per-install at runtime** (`src/entries/background/utils/install-pepper.js`, persisted to
+`chrome.storage.local`), so there is nothing to configure and no build-time value that can brick
+an upgrade.
 
-- **No rotation (today's default).** `VITE_SEALX_KEY` must equal the historical pepper already
-  compiled into `src/core/background/index.ts:15-17` (the public `LEGACY_SEALX_KEY` literal).
-  Any other value while `VITE_SEALX_KEY_VERSION < 2` locks every existing user out of a build that
-  compiled cleanly — `vite-config/base.ts` check 4 now fails the build instead of shipping it.
-- **Rotating (Step B).** Set the three together: `VITE_SEALX_KEY` = new secret,
-  `VITE_SEALX_KEY_VERSION=2`, `VITE_LEGACY_SEALX_KEY` = the real old pepper. Never delete the
-  literal fallback in `core/background/index.ts`: it is what still locates pre-rotation records if
-  a secret is missing, and `hashPinLegacy` throws without it (fail-loudly by design).
-  The panel holds both materials and runs `migrateSessionKey` **before** login/export/import/reset
-  (`popup/components/login/index.tsx:169`); the background decrypts with the old material,
-  re-encrypts, verifies the new record, then swaps — so a failed migration leaves the old record
-  intact. KDF strength (100k → 600k) upgrades per record on the same unlock.
-- **Rollback is not safe past the KDF change.** Records rewritten with `kdfVersion: 2` cannot be
-  decoded by builds before `6628fce` (they hardcode 100k and ignore the field). Once the release is
-  live and users have unlocked, do not roll the store back below that build — stage forward instead.
-- **One-time PIN re-entry.** An extension update clears `chrome.storage.session`, which is where the
-  per-login auth secret lives (never persisted, by design), so the first use after an update asks
-  for the PIN.
-- **Site bindings re-link once.** `connect` and the POPUP relay now resolve the site from the
-  transport origin instead of the page-claimed `header.host`. A dApp that connected under a host
-  other than its own origin needs one re-bind; private keys and addresses are unaffected (host is
-  not part of the key material).
+- **Existing users.** A wallet created under the old public pepper still lives under that id. The
+  unlock path resolves by BOTH materials (install-pepper first, then the retained public pepper via
+  `hashPinLegacy`), so an existing user keeps unlocking with the same PIN on the first login after
+  the update. `migrateSessionKey` (run before login/export/import/reset) then rewrites the record
+  under the install pepper, verifies the re-encrypted copy, and TOMBSTONES the legacy row
+  (`retired`/`retiredAt`) rather than deleting it. KDF strength (100k → 600k) still upgrades per
+  record on the same unlock. All of it is best-effort: a failed migration leaves the old record
+  working.
+- **The public pepper literal must stay compiled in.** It is the ONLY thing that can locate
+  pre-upgrade records, and it is public (committed to git history), so unlike a real secret it must
+  NOT be deleted. A guard test asserts it is present. `hashPinLegacy` throws rather than derive
+  against a missing pepper.
+- **What this fixes, and what it does not.** A per-install random pepper defeats cross-user
+  precomputation against the once-public pepper (an attacker can no longer compute `SHA256(pin +
+  pepper)` once and match everyone). It does NOT defend against a copy of the whole extension
+  profile, where the pepper and the ciphertext live together — that remains on PIN entropy, the
+  600k KDF, and the persisted PIN throttle.
+- **Rollback.** Because the legacy row is tombstoned (kept, decryptable by an older build that only
+  knows the public pepper) rather than deleted, rolling the store back below this build still
+  unlocks — until the user re-forwards. Records rewritten with `kdfVersion: 2` are NOT decodable by
+  builds before `6628fce` (they hardcode 100k and ignore the field), so do not roll back below that
+  build regardless.
+- **One-time PIN re-entry.** An update clears `chrome.storage.session` (where the per-login auth
+  secret lives, never persisted by design), so the first use after an update asks for the PIN.
+- **Site bindings re-link once.** `connect` and the POPUP relay resolve the site from the transport
+  origin instead of the page-claimed `header.host`. A dApp that connected under a host other than
+  its own origin needs one re-bind; private keys and addresses are unaffected.
 - **Verify with the same build mode.** `vite-config/base.ts` injects a manifest `key` only for dev
   builds, so a dev-loaded extension and the store package have different IDs and therefore
   different storage. Test upgrades against the store-mode package.
 
 Pre-publish upgrade check:
 
-1. Build with `SEALX_REQUIRE_SECRETS=1` and the intended `VITE_*` pepper values.
-2. Install the previous store version → initialize → sign once → export a backup.
-3. Load the new build over it → unlock with the same PIN → confirm the record migrated
-   (`kdfVersion` / `pepperVersion` stamped) and signing works → then import the old backup.
-4. Keep the previous ZIP available until step 3 passes in a staged rollout.
+1. Install the previous store version → initialize → sign once → export a backup.
+2. Load the new build over it → unlock with the SAME PIN (dual-material must find the old record) →
+   confirm the record migrated (`pepperKind: 'install'`, legacy row `retired: true`) and signing
+   works → then import the old backup (both tpPin materials must be tried).
+3. Confirm a brand-new install on the new build provisions a pepper and creates a record under it.
+4. Keep the previous ZIP available until step 2 passes in a staged rollout.
 
 ## Notes
 

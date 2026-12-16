@@ -89,17 +89,10 @@ jobs:
 
       - name: Build extension
         working-directory: extension
-        # Hardened build: requires the VITE_SEALX_KEY secret so the LEGACY_* fallback
-        # baked into source is never shipped in production. Set the repository
-        # variable VITE_SEALX_KEY_VERSION=2 (with VITE_SEALX_KEY = the NEW pepper) to
-        # activate the pepper rotation; records under the old pepper auto-migrate.
-        env:
-          SEALX_REQUIRE_SECRETS: '1'
-          VITE_SEALX_KEY: ${{ secrets.VITE_SEALX_KEY }}
-          # Optional: supply the historical pepper from a secret to keep the literal
-          # out of the bundle. If unset, the code's public fallback is used (still safe).
-          VITE_LEGACY_SEALX_KEY: ${{ secrets.VITE_LEGACY_SEALX_KEY }}
-          VITE_SEALX_KEY_VERSION: ${{ vars.VITE_SEALX_KEY_VERSION }}
+        # The pepper is now generated per-install at runtime (utils/install-pepper.js), so there
+        # is no VITE_SEALX_KEY / VITE_SEALX_KEY_VERSION / VITE_LEGACY_SEALX_KEY to inject at build
+        # time. The historical public pepper stays compiled in as a locator only (records written
+        # under it are found + migrated + tombstoned on next unlock). Nothing to configure here.
         run: pnpm run build
 
       - name: Verify built manifest version

@@ -68,15 +68,15 @@ Semgrep rules are in [`.semgrep.yml`](./.semgrep.yml); the typecheck baseline is
 
 ## What the gates currently flag (known backlog — intentionally not suppressed)
 
-- **`LEGACY_SEALX_KEY`** (`extension/src/core/background/index.ts`) — the historical
-  (pre-rotation) pepper. It exists in the git history, so the **scheduled full-history
-  advisory job is RED** until history is rewritten. It is a **public, non-secret**
-  value (it must ship to migrate old records; env-overridable via
-  `VITE_LEGACY_SEALX_KEY`), so its exact literal is on the gitleaks **rule
-  allowlist** (scoped to this one value) to avoid blocking every push of the
-  accumulated history — the *real* fix is Step-B rotation. It is NOT a true secret,
-  so the literal can be kept out of the release bundle via a deployed secret without
-  risk of locking users out; the **delta** scans still block any *other* new secret,
+- **`LEGACY_PEPPER`** (`extension/src/entries/background/utils/install-pepper.js`, referenced from
+  `core/background/index.ts`) — the historical (pre-install-pepper) public pepper. It exists in the
+  git history, so the **scheduled full-history advisory job is RED** until history is rewritten. It
+  is a **public, non-secret** value kept compiled-in solely as a *locator* so pre-existing records
+  can still be found and migrated; it is no longer env-overridable (the *current* pepper is generated
+  per-install at runtime). Its exact literal is on the gitleaks **rule allowlist** (scoped to this
+  one value, in these files) to avoid blocking every push — the *real* cross-user-precomputation fix
+  (per-install pepper) has now shipped. It is NOT a true secret; the **delta** scans still block any
+  *other* new secret,
   including a different high-entropy hex value in the same file.
 - **(Removed)** `LEGACY_PBKDF2_SALT` — it lived only in the dead
   `deriveHMACKeyFromPIN`/`signMessageWithPIN`/`verifyMessageWithPIN` code (no callers),
@@ -107,27 +107,30 @@ while the blocking delta scans stay green for commits that don't introduce a new
   in `chrome.storage.local`, so terminating the service worker (which previously
   reset the in-memory counter) no longer lets an attacker bypass the lock. Policy
   is unit-tested (`extension/test/pin-throttle.test.mjs`).
-- **Pepper rotation cannot be misconfigured silently.** Record identity is
-  `SHA256(SHA256(userPin + SEALX_KEY))`, so the pepper is part of every stored key's id. The old
-  pepper is public (committed to git history) and is deliberately kept compiled in as the fallback
-  in `src/core/background/index.ts:15-17`, because it is the only thing that can still locate
-  pre-rotation records for migration (`hashPinLegacy` throws rather than deriving a wrong id).
-  `extension/vite-config/base.ts` now refuses to build when `VITE_SEALX_KEY` differs from the legacy
-  pepper while `VITE_SEALX_KEY_VERSION < 2` — the one combination that would ship fine and lock out
-  every existing user. Rotation itself runs on both materials from the panel (`migrateSessionKey`)
-  and verifies the re-encrypted record before replacing the old one. The id algebra is pinned by
-  `extension/test/record-identity.test.mjs`; see "Upgrade compatibility" in
-  [`RELEASING.md`](./RELEASING.md) for the rollback boundary (records upgraded to
-  `kdfVersion: 2` are not readable by pre-`6628fce` builds).
-- **Still open (Step B):** the rotation itself has NOT happened. The pepper in use is still the
-  public literal, so an offline attacker who has a victim's encrypted record + PIN can brute-force
-  it without knowing the pepper (the KDF hardening to 600k raises the cost; the PIN throttle and
-  lockout limit online attempts). Performing Step B means the "Rotating" configuration in
-  [`RELEASING.md`](./RELEASING.md#upgrade-compatibility-existing-installs) — a fresh secret pepper,
-  `VITE_SEALX_KEY_VERSION=2`, the old value as `VITE_LEGACY_SEALX_KEY` — and it also invalidates
-  backups exported earlier, because an export bundle is keyed with `hashPin(tempPin)` and records
-  no pepper version. If old backups must stay importable, add a `pepperVersion` field to the export
-  format and fall back on import before rotating.
+- **Per-install pepper (replaces the public build pepper).** Record identity is
+  `SHA256(SHA256(userPin + pepper))`, so the pepper is part of every stored key's id and password.
+  It used to be a single build-time literal committed to git history — public to every attacker,
+  enabling cross-user precomputation (`SHA256(pin + pepper)` once, match all users). The pepper is
+  now generated **once per installation** (`crypto.getRandomValues`) in
+  `extension/src/entries/background/utils/install-pepper.js` and stored in `chrome.storage.local`;
+  `hashPin` reads it (async) and no env/CI value is involved. The historical public pepper is kept
+  compiled-in as a *locator only* so pre-existing records can still be found — `hashPinLegacy`
+  throws rather than derive a wrong id.
+  What it defeats: cross-user precomputation (adversary with a harvested record + the old public
+  pepper). What it does NOT claim: defense against a copy of the whole profile, where the pepper
+  and ciphertext sit together — that stays on PIN entropy + the 600k KDF + the persisted throttle.
+  Existing users keep unlocking (dual-material resolution), then `migrateSessionKey` rewrites the
+  record under the install pepper, verifies it, and TOMBSTONES the legacy row (`retired`) so
+  rollback stays possible. The id algebra and the pepper module are pinned by
+  `extension/test/record-identity.test.mjs` and `extension/test/install-pepper.test.mjs`.
+- **Known limits / still open:** (1) A backup bundle's key is still `hashPin(tempPin)` (pepper-
+  bound). Import currently tries BOTH pepper materials so old bundles survive the switch, but the
+  real fix is the pepper-free v2 envelope (see the plan / `docs/wallet-kdf-migration.md`). (2) The
+  PIN stays 6 chars for memorability; entropy of the *login* secret is therefore modest — mitigation
+  is the per-install pepper (kills precomputation) + 600k KDF + persisted throttle, with weak-PIN
+  warnings planned. The *backup* secret is the offline-brute-forcable one and is being strengthened
+  (generated high-entropy recovery password, ≥12, out-of-band storage). See RELEASING.md for the
+  rollback boundary (records upgraded to `kdfVersion: 2` are not readable by pre-`6628fce` builds).
 - **Background intake is default-deny.** The content-script bridge relays any message
   carrying a `header`, so trust is decided by transport, not by claimed fields:
   the background stamps `header.senderOrigin` **unconditionally** from the real
