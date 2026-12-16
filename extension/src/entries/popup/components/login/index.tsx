@@ -277,6 +277,14 @@ export default function Login() {
                 ? `Too many incorrect attempts. Your account is locked for ${maxLockTime} minutes. ${countdown} left.`
                 : `You have ${attempt} attempt${attempt !== 1 ? 's' : ''} remaining. `}
             </div>
+            {/* Case-sensitivity is stated here because this is where a case mistake costs the most:
+                the input never case-folds, so "Ab1234" and "ab1234" are different PINs and a locked
+                user has no recovery path but the reset flow. */}
+            {attempt > 0 && (
+              <div className='text-center w-full px-[1.5rem] mt-[0.375rem] text-[0.875rem] font-[600] leading-[1.45] text-[#000]/45'>
+                Your PIN is case-sensitive and can contain letters as well as numbers.
+              </div>
+            )}
           </>
         )}
         <div className="absolute bottom-[24px] w-full text-center">

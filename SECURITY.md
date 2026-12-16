@@ -143,6 +143,18 @@ while the blocking delta scans stay green for commits that don't introduce a new
   This is the secret that matters for a stolen backup file: it is checked offline, forever, with no
   throttle — the old "at least 6 characters" rule was ~40 bits. **Import keeps no minimum**, so
   backups written under the old rule stay restorable. Pinned by `extension/test/recovery-password.test.mjs`.
+- **Weak-PIN guidance at set time (advisory, never a block).** `extension/src/entries/popup/utils/pin-policy.js`
+  owns the one rule the PIN boxes enforce (6 alphanumeric characters, case preserved) and rates a PIN:
+  same character, ascending/descending run, keyboard row, repeated unit, or a wordlist entry (matched
+  case-insensitively and by its first six characters, because a 6-box field turns "password" into
+  "passwo") is **weak**; a single-character-class PIN is **fair**. The initialize and reset screens show
+  the reason and, for a weak PIN, require one explicit "Use it anyway" before any key material is
+  created — declining clears the input. It never blocks, by decision: the PIN stays 6 characters for
+  memorability, and a forced shape nobody can remember is traded for a sticky note, which is a worse
+  secret. The same rule now reports discarded input (`only 6 letters and numbers are kept`) instead of
+  silently mangling a pasted value into a different PIN than the user meant. Proofs:
+  `extension/test/pin-policy.test.mjs` (including that nothing in the PIN path case-folds, and that
+  `SHA256('Ab1234'+pepper)` and `SHA256('ab1234'+pepper)` resolve to different record ids).
 - **Known limits / still open:** (1) The backup envelope is now keyed with install-independent
   material (`hashPinLegacy(tempPin)`) so a re-exported bundle survives a reinstall — but it is still
   the v1 shape: the outer KDF is PBKDF2@100k and the inner key mixes in one-time session metadata
@@ -152,8 +164,9 @@ while the blocking delta scans stay green for commits that don't introduce a new
   raising it cannot be done before v2 because the file carries no field to declare the count — a
   silent change would make every existing backup un-importable. (2) The
   PIN stays 6 chars for memorability; entropy of the *login* secret is therefore modest — mitigation
-  is the per-install pepper (kills precomputation) + 600k KDF + persisted throttle, with weak-PIN
-  warnings planned. The *backup* secret is the offline-brute-forcable one and is now generated
+  is the per-install pepper (kills precomputation) + 600k KDF + persisted throttle, plus the weak-PIN
+  guidance above — which runs at set time only: a PIN chosen before this build is not yet re-flagged
+  after login. The *backup* secret is the offline-brute-forcable one and is now generated
   high-entropy with out-of-band storage (see the bullet above). See RELEASING.md for the
   rollback boundary (records upgraded to `kdfVersion: 2` are not readable by pre-`6628fce` builds).
 - **Background intake is default-deny.** The content-script bridge relays any message

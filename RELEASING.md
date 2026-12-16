@@ -127,7 +127,13 @@ Pre-publish upgrade check (the side panel cannot be driven by Playwright — do 
    still show the badge entry point.
 5. Confirm a brand-new install on the new build provisions a pepper, creates a record under it, and
    shows **no** upgrade prompt.
-6. Keep the previous ZIP available until step 2 passes in a staged rollout.
+6. PIN screens (new wallet + Change PIN): typing `123456` (or `aaaaaa`, `qwerty`, `password`) must
+   produce the "This PIN is easy to guess" dialog with **Use it anyway** working — the policy is
+   advisory, and a blocked path would be a regression, not a win. "Choose a different PIN" must clear
+   the input and let a second attempt through. Paste `My P@ss1234` and confirm the notice says only
+   6 letters/numbers were kept. Then verify a mixed-case PIN (`Ab1234`) unlocks, and that
+   `ab1234` is **rejected** — the PIN is case-sensitive end to end.
+7. Keep the previous ZIP available until step 2 passes in a staged rollout.
 
 ## Notes
 
