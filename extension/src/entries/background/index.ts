@@ -32,6 +32,7 @@ import { createNonceStore } from './utils/nonce-store';
 import { isPanelOrigin } from './utils/panel-origin';
 import { isTopicAllowed } from './utils/topic-acl';
 import {
+    clampSessionTimeout,
     hostFromTransport,
     normalizeSessionTimeout,
     normalizeSiteTitle,
@@ -439,7 +440,9 @@ messager.on(SealxTopic.GET_SCREEN_OFF_TIMER, async (request: SealxRequest) => {
         throw new Error('Request rejected: the screen timer is panel-only.')
     }
     const res = await getSealxInfo()
-    return res?.sessionTimeout ?? 5
+    // Report the EFFECTIVE timeout (what generateSession will use), not the raw stored value:
+    // after an upgrade a poisoned legacy record must not show "locks after 1902587513 min".
+    return clampSessionTimeout(res?.sessionTimeout, 5)
 })
 
 /**

@@ -107,9 +107,27 @@ while the blocking delta scans stay green for commits that don't introduce a new
   in `chrome.storage.local`, so terminating the service worker (which previously
   reset the in-memory counter) no longer lets an attacker bypass the lock. Policy
   is unit-tested (`extension/test/pin-throttle.test.mjs`).
-- **Still open (Step B):** rotating `SEALX_KEY` itself (so the leaked pepper is
-  dead) — deferred because it changes record ids and invalidates already-exported
-  encrypted key bundles; tracked in the migration doc.
+- **Pepper rotation cannot be misconfigured silently.** Record identity is
+  `SHA256(SHA256(userPin + SEALX_KEY))`, so the pepper is part of every stored key's id. The old
+  pepper is public (committed to git history) and is deliberately kept compiled in as the fallback
+  in `src/core/background/index.ts:15-17`, because it is the only thing that can still locate
+  pre-rotation records for migration (`hashPinLegacy` throws rather than deriving a wrong id).
+  `extension/vite-config/base.ts` now refuses to build when `VITE_SEALX_KEY` differs from the legacy
+  pepper while `VITE_SEALX_KEY_VERSION < 2` — the one combination that would ship fine and lock out
+  every existing user. Rotation itself runs on both materials from the panel (`migrateSessionKey`)
+  and verifies the re-encrypted record before replacing the old one. The id algebra is pinned by
+  `extension/test/record-identity.test.mjs`; see "Upgrade compatibility" in
+  [`RELEASING.md`](./RELEASING.md) for the rollback boundary (records upgraded to
+  `kdfVersion: 2` are not readable by pre-`6628fce` builds).
+- **Still open (Step B):** the rotation itself has NOT happened. The pepper in use is still the
+  public literal, so an offline attacker who has a victim's encrypted record + PIN can brute-force
+  it without knowing the pepper (the KDF hardening to 600k raises the cost; the PIN throttle and
+  lockout limit online attempts). Performing Step B means the "Rotating" configuration in
+  [`RELEASING.md`](./RELEASING.md#upgrade-compatibility-existing-installs) — a fresh secret pepper,
+  `VITE_SEALX_KEY_VERSION=2`, the old value as `VITE_LEGACY_SEALX_KEY` — and it also invalidates
+  backups exported earlier, because an export bundle is keyed with `hashPin(tempPin)` and records
+  no pepper version. If old backups must stay importable, add a `pepperVersion` field to the export
+  format and fall back on import before rotating.
 - **Background intake is default-deny.** The content-script bridge relays any message
   carrying a `header`, so trust is decided by transport, not by claimed fields:
   the background stamps `header.senderOrigin` **unconditionally** from the real

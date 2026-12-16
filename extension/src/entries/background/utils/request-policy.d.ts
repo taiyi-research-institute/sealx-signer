@@ -7,6 +7,8 @@ export type SessionTimeoutResult = { ok: true; minutes: number } | { ok: false; 
 export type UserIdResult = { ok: true; userId: string } | { ok: false; reason: string };
 
 export declare const normalizeSessionTimeout: (value: unknown) => SessionTimeoutResult;
+/** Read-side healing for a stored timeout; `fallback` is the call site's historical default. */
+export declare const clampSessionTimeout: (value: unknown, fallback?: number) => number;
 /** '' means "the transport carries no usable web host" — callers must fail closed on ''. */
 export declare const hostFromTransport: (senderOrigin: unknown) => string;
 export declare const normalizeUserId: (value: unknown) => UserIdResult;

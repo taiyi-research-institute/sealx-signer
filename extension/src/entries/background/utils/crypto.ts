@@ -3,6 +3,7 @@ import type { PrivateKey, PrivateKeyStoreRecord } from "../models";
 import CryptoJS from "crypto-js";
 import { createWallet } from "./wallet";
 import { SEALX_KEY_VERSION } from "@src/core/background";
+import { recordIdFromMaterial } from "./record-identity";
 
 // ---------------------------------------------------------------------------
 // KDF versioning / hardening (see decode/encode below).
@@ -121,7 +122,7 @@ export const encodePrivateKey = async (address: string, privateKey: string, pin:
 
     // Create final storage record with double-encrypted data
     const storeRecord: PrivateKeyStoreRecord = {
-        id: CryptoJS.SHA256(pin).toString(CryptoJS.enc.Hex),
+        id: recordIdFromMaterial(pin),  // SHA256(pin material) — see utils/record-identity.js
         address: address,                    // Wallet address as record ID
         encrypted: encryptedRecord.encrypted, // Double-encrypted private key
         iv: encryptedRecord.iv,         // IV for second layer encryption

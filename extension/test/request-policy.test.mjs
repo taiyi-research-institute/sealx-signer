@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+    clampSessionTimeout,
     normalizeSessionTimeout,
     hostFromTransport,
     normalizeUserId,
@@ -62,6 +63,34 @@ test('reports a distinct reason so the handler error stays actionable', () => {
   assert.match(normalizeSessionTimeout(1e12).reason, /above maximum/);
   assert.match(normalizeSessionTimeout(-1).reason, /below minimum/);
   assert.match(normalizeSessionTimeout('5').reason, /must be a number/);
+});
+
+// ---- clampSessionTimeout: read-side healing for pre-fix stored values ----
+
+test('passes through valid stored values', () => {
+  assert.equal(clampSessionTimeout(30, 5), 30);
+  assert.equal(clampSessionTimeout(1, 5), 1);
+});
+
+test('heals a poisoned legacy value back to the caller default, not to the ceiling', () => {
+  // 1e12 could only have come from the old unvalidated page-reachable write; clamping to 1440
+  // would preserve the attacker's intent (auto-lock effectively off).
+  assert.equal(clampSessionTimeout(1e12, 5), 5);
+  assert.equal(clampSessionTimeout(999999, 3), 3);
+});
+
+test('heals missing/garbage values while keeping each call site default', () => {
+  assert.equal(clampSessionTimeout(undefined, 3), 3);
+  assert.equal(clampSessionTimeout(null, 5), 5);
+  assert.equal(clampSessionTimeout(NaN, 5), 5);
+  assert.equal(clampSessionTimeout('5', 5), 5);
+  assert.equal(clampSessionTimeout(0, 5), 5);
+  assert.equal(clampSessionTimeout(-3, 5), 5);
+});
+
+test('an unusable fallback never escapes the valid range', () => {
+  assert.equal(clampSessionTimeout(1e12, 1e12), MIN_SESSION_TIMEOUT_MINUTES);
+  assert.equal(clampSessionTimeout(1e12, 0), MIN_SESSION_TIMEOUT_MINUTES);
 });
 
 // ---- hostFromTransport: the trustworthy site identity behind the CONNECT fix ----

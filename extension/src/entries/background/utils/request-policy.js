@@ -21,6 +21,29 @@ export const MAX_USER_ID_LENGTH = 256;
 export const MAX_TITLE_LENGTH = 200;
 
 /**
+ * Read-side normalization for a sessionTimeout ALREADY in storage.
+ *
+ * Validation on the write path is not enough for an upgrade: records poisoned before the fix
+ * (e.g. a page having stored 1e12) survive it, and `expire = Date.now() + sessionTimeout * 60_000`
+ * is computed from the stored value, so auto-lock would stay disabled forever on existing
+ * installs. Every read of that field clamps through here instead.
+ *
+ * `fallback` is the caller's historical default (generateSession used 3, the settings read used 5)
+ * so healing a bogus value does not silently change the lock timeout for users who never set one.
+ * @param {unknown} value
+ * @param {number} fallback
+ * @returns {number} a minute count within MIN..MAX
+ */
+export const clampSessionTimeout = (value, fallback = 5) => {
+    const result = normalizeSessionTimeout(value);
+    if (result.ok) return result.minutes;
+    // Anything out of range is healed to the caller's default rather than clamped to the ceiling:
+    // the panel UI only ever writes 1..30, so a stored 1e12 can only have come from the old
+    // unvalidated page-reachable path. Clamping it to 1440 would preserve the attacker's intent.
+    return normalizeSessionTimeout(fallback).ok ? fallback : MIN_SESSION_TIMEOUT_MINUTES;
+};
+
+/**
  * Validate the screen-off timer payload.
  * @param {unknown} value
  * @returns {{ok: true, minutes: number} | {ok: false, reason: string}}

@@ -1,5 +1,6 @@
 import react from '@vitejs/plugin-react';
 import path, { resolve } from 'path';
+import { readFileSync } from 'node:fs';
 import { ManifestV3Export } from '@crxjs/vite-plugin';
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, loadEnv, BuildOptions } from 'vite';
@@ -62,6 +63,41 @@ if (
     buildErrors.push(
         'Rotation is active (VITE_SEALX_KEY_VERSION>=2) but VITE_LEGACY_SEALX_KEY equals ' +
         'VITE_SEALX_KEY. Old-pepper records would never be found → lockout. Set the REAL old pepper.',
+    )
+}
+
+// 4) Rotating the pepper REQUIRES declaring a version bump.
+//    Record identity is SHA256(hashPin(userPin)) = SHA256(SHA256(userPin + SEALX_KEY)), so the
+//    pepper is part of every stored record's id and PBKDF2 password. Setting VITE_SEALX_KEY to a
+//    different value while VITE_SEALX_KEY_VERSION stays 1 means:
+//      • old records are looked up under the new id and never found; and
+//      • the hashPinLegacy fallback (state/index.ts) is gated behind version>=2, so it never runs.
+//    Result: every existing user is silently locked out of a build that compiled fine. The public
+//    legacy pepper (core/background/index.ts) is the only thing that can still locate their
+//    records, so the pairing below is enforced rather than documented.
+const legacyPepperFromSource = (() => {
+    try {
+        const src = readFileSync(resolve(__dirname, '../src/core/background/index.ts'), 'utf8');
+        // const LEGACY_SEALX_KEY = import.meta.env.VITE_LEGACY_SEALX_KEY || '<literal>'
+        const match = /const LEGACY_SEALX_KEY =[\s\S]*?\|\|\s*'([0-9a-fA-F]{32,})'/.exec(src);
+        return match ? match[1] : '';
+    } catch {
+        return '';
+    }
+})();
+const effectiveLegacy = env.VITE_LEGACY_SEALX_KEY || legacyPepperFromSource;
+if (
+    env.VITE_SEALX_KEY &&
+    effectiveLegacy &&
+    env.VITE_SEALX_KEY !== effectiveLegacy &&
+    Number(env.VITE_SEALX_KEY_VERSION ?? 1) < 2
+) {
+    buildErrors.push(
+        'VITE_SEALX_KEY differs from the legacy pepper but VITE_SEALX_KEY_VERSION is < 2. ' +
+        'Existing records (id = SHA256(SHA256(pin + legacy pepper))) would not be found and the ' +
+        'hashPinLegacy fallback stays disabled → all users locked out. Either keep VITE_SEALX_KEY ' +
+        'equal to the legacy pepper (no rotation), or set VITE_SEALX_KEY_VERSION=2 together with ' +
+        'VITE_LEGACY_SEALX_KEY=<the real old pepper>.',
     )
 }
 

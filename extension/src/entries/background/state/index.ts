@@ -18,7 +18,9 @@ interface PinThrottleState {
     lockCount: number
 }
 import { decodeEncryptedPrivateKey, encodePrivateKey, strToHex, KDF_VERSION_CURRENT } from "../utils/crypto";
-import { SEALX_KEY_VERSION, hashPinLegacy } from "@src/core/background";
+import { SEALX_KEY_VERSION } from "@src/core/background";
+import { recordIdFromMaterial } from "../utils/record-identity";
+import { clampSessionTimeout } from "../utils/request-policy";
 import CryptoJS from "crypto-js";
 import { sessionKey } from "@src/core/utils/helper";
 import { sessionStore } from "@src/core/state/session";
@@ -480,21 +482,25 @@ export const getAddressByPin = async (pin: string) => {
  * @returns Promise resolving to PrivateKeyStoreRecord or undefined if not found
  * @throws Error if PIN is invalid
  */
-export const getSealxPkRecord = async (pin: string) => {
+export const getSealxPkRecord = async (pin: string, legacyMaterial?: string) => {
     const db = privateKeyTable()
     try {
         // Validate inputs
         if (!pin) {
             throw new Error('Invalid parameters');
         }
-        const id = CryptoJS.SHA256(pin).toString(CryptoJS.enc.Hex)
+        const id = recordIdFromMaterial(pin)
         let result = await db.getItem<PrivateKeyStoreRecord>(id);
-        // Pepper-rotation fallback: a record written under the OLD pepper is stored
-        // under a different id (derived from the old material). Only consulted when
-        // the pepper has actually been rotated (version >= 2); safe no-op otherwise.
-        if (!result && SEALX_KEY_VERSION >= 2) {
-            const legacyId = CryptoJS.SHA256(hashPinLegacy(pin)).toString(CryptoJS.enc.Hex)
-            result = await db.getItem<PrivateKeyStoreRecord>(legacyId);
+        // Pepper-rotation lookup. A pre-rotation record's id is SHA256(hashPinLegacy(userPin)),
+        // which CANNOT be recomputed from `pin` = SHA256(hashPin(userPin)): the hash is one-way, so
+        // re-peppering the material yields a different id that never matches. Callers that hold both
+        // materials pass legacyMaterial explicitly (the panel sends hashPin + hashPinLegacy on
+        // KEY_MIGRATE, see core/background migrateSessionKey). Gated on an actual rotation.
+        if (!result && SEALX_KEY_VERSION >= 2 && legacyMaterial) {
+            const legacyId = recordIdFromMaterial(legacyMaterial)
+            if (legacyId && legacyId !== id) {
+                result = await db.getItem<PrivateKeyStoreRecord>(legacyId);
+            }
         }
         return result
     } finally {
@@ -521,8 +527,10 @@ export const getSealxPkRecord = async (pin: string) => {
  * @returns the migrated (or existing) record, or null if there's nothing to migrate
  */
 export const migratePrivateKey = async (pin: string, oldPin: string): Promise<PrivateKeyStoreRecord | null> => {
-    const newId = CryptoJS.SHA256(pin).toString(CryptoJS.enc.Hex)
-    const legacyId = CryptoJS.SHA256(oldPin).toString(CryptoJS.enc.Hex)
+    // Both arguments are pin MATERIALS supplied by the panel (hashPin / hashPinLegacy of the same
+    // user PIN) — the only way to address both the pre- and post-rotation record ids.
+    const newId = recordIdFromMaterial(pin)
+    const legacyId = recordIdFromMaterial(oldPin)
 
     const db = privateKeyTable()
     try {
@@ -639,7 +647,9 @@ export const initializeSealxInfo = async (time?: number) => {
             version,
             installedTime: existing?.installedTime ?? Date.now(),
             address: existing?.address ?? '',
-            sessionTimeout: time ?? existing?.sessionTimeout ?? 5
+            // clamp, not passthrough: a value poisoned by the old unvalidated set-screen-off-timer
+            // path must not be carried forward when the record is rewritten on upgrade.
+            sessionTimeout: time ?? clampSessionTimeout(existing?.sessionTimeout, 5)
         } as SealxBaseInfo
         return await db.setItem(baseInfoKey, info)
     } finally {
@@ -712,7 +722,9 @@ export const generateSession = async (pin: string, host: string = '', userId: st
     const key = sessionKey(host, userId)
     const sessionId = CryptoJS.SHA256(key + Date.now()).toString()
     const sealxInfo = await getSealxInfo()
-    const expire = Date.now() + (sealxInfo?.sessionTimeout ?? 3) * 60 * 1000
+    // Read through clampSessionTimeout so a pre-fix poisoned value (e.g. 1e12 written by a page)
+    // cannot keep auto-lock disabled after the extension is upgraded. 3 is the historical default.
+    const expire = Date.now() + clampSessionTimeout(sealxInfo?.sessionTimeout, 3) * 60 * 1000
     const address = await getAddressByPin(pin)
     if (!address) {
         throw new PinError()

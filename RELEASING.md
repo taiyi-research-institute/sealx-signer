@@ -48,6 +48,46 @@ pnpm --filter sealx-sdk pack --pack-destination /tmp   # inspect the packed mani
 - Repository secret **`NPM_TOKEN`** with publish rights to the three packages.
 - Provenance uses GitHub OIDC (`id-token: write` already set in the workflow).
 
+## Upgrade compatibility (existing installs)
+
+A stored key's primary key is `SHA256(hashPin(userPin)) = SHA256(SHA256(userPin + SEALX_KEY))` —
+the pepper is part of the record id **and** of the PBKDF2 password. So the pepper env values decide
+whether an upgrade is invisible to existing users or bricks them:
+
+- **No rotation (today's default).** `VITE_SEALX_KEY` must equal the historical pepper already
+  compiled into `src/core/background/index.ts:15-17` (the public `LEGACY_SEALX_KEY` literal).
+  Any other value while `VITE_SEALX_KEY_VERSION < 2` locks every existing user out of a build that
+  compiled cleanly — `vite-config/base.ts` check 4 now fails the build instead of shipping it.
+- **Rotating (Step B).** Set the three together: `VITE_SEALX_KEY` = new secret,
+  `VITE_SEALX_KEY_VERSION=2`, `VITE_LEGACY_SEALX_KEY` = the real old pepper. Never delete the
+  literal fallback in `core/background/index.ts`: it is what still locates pre-rotation records if
+  a secret is missing, and `hashPinLegacy` throws without it (fail-loudly by design).
+  The panel holds both materials and runs `migrateSessionKey` **before** login/export/import/reset
+  (`popup/components/login/index.tsx:169`); the background decrypts with the old material,
+  re-encrypts, verifies the new record, then swaps — so a failed migration leaves the old record
+  intact. KDF strength (100k → 600k) upgrades per record on the same unlock.
+- **Rollback is not safe past the KDF change.** Records rewritten with `kdfVersion: 2` cannot be
+  decoded by builds before `6628fce` (they hardcode 100k and ignore the field). Once the release is
+  live and users have unlocked, do not roll the store back below that build — stage forward instead.
+- **One-time PIN re-entry.** An extension update clears `chrome.storage.session`, which is where the
+  per-login auth secret lives (never persisted, by design), so the first use after an update asks
+  for the PIN.
+- **Site bindings re-link once.** `connect` and the POPUP relay now resolve the site from the
+  transport origin instead of the page-claimed `header.host`. A dApp that connected under a host
+  other than its own origin needs one re-bind; private keys and addresses are unaffected (host is
+  not part of the key material).
+- **Verify with the same build mode.** `vite-config/base.ts` injects a manifest `key` only for dev
+  builds, so a dev-loaded extension and the store package have different IDs and therefore
+  different storage. Test upgrades against the store-mode package.
+
+Pre-publish upgrade check:
+
+1. Build with `SEALX_REQUIRE_SECRETS=1` and the intended `VITE_*` pepper values.
+2. Install the previous store version → initialize → sign once → export a backup.
+3. Load the new build over it → unlock with the same PIN → confirm the record migrated
+   (`kdfVersion` / `pepperVersion` stamped) and signing works → then import the old backup.
+4. Keep the previous ZIP available until step 3 passes in a staged rollout.
+
 ## Notes
 
 - The extension is released separately via `.github/workflows/release-extension.yml`
