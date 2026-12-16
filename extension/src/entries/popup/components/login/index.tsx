@@ -142,7 +142,8 @@ export default function Login() {
       passwordChangeCountRef.current++;
       const callIndex = passwordChangeCountRef.current;
       console.warn(`[TRACE-CONNECT:LOGIN] handlePasswordChange #${callIndex}`, {
-        value,
+        // Length only. `value` IS the PIN on this path (every keystroke of it), and a shorthand
+        // `value,` here survived the H1 sweep because the guard regex looked for `value:`.
         valueLen: value.length,
         loginRequestTopic: request.topic,
         userId,

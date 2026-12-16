@@ -103,6 +103,12 @@ while the blocking delta scans stay green for commits that don't introduce a new
   [`docs/wallet-kdf-migration.md`](./docs/wallet-kdf-migration.md)).
 - **Dead secret-bearing code removed.** The unused PIN-HMAC helpers (and the
   `VITE_PBKDF2_SALT` / `LEGACY_PBKDF2_SALT` they used) are deleted.
+- **No credential ever reaches the console.** The panel screens that handle a PIN or a recovery
+  password log lengths and booleans only (`{ valueLen: value.length }`), never the value — including
+  object *shorthand* (`{ value,`), which shipped a raw-PIN trace on every unlock in v0.0.52 because the
+  original `value:` rule could not see it. `extension/test/secret-sinks.test.mjs` walks every
+  `console.*` span (and every commented-out one) in those files, and carries negative controls proving
+  the shorthand, positional and `key:` forms all bite.
 - **PIN brute-force limiter now persists.** Failure counts and lockouts are stored
   in `chrome.storage.local`, so terminating the service worker (which previously
   reset the in-memory counter) no longer lets an attacker bypass the lock. Policy

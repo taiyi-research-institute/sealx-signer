@@ -4,10 +4,12 @@ import { readFileSync } from 'node:fs';
 
 // Regression net for the credential-logging cleanup.
 //
-// Three live leaks were found and removed (import.tsx logged the login PIN + recovery password on
+// Four live leaks were found and removed (import.tsx logged the login PIN + recovery password on
 // every failure; password/index.tsx logged each relayed keystroke, the whole PIN on every prop
-// change, and the accumulated PIN on every global keydown; plus a commented-out trace that printed
-// both). A fix without a guard rots back — so this test walks every console.* call in the
+// change, and the accumulated PIN on every global keydown; login/index.tsx logged the accumulated
+// PIN on every keystroke — shipped in v0.0.52, because a `{ value,` SHORTHAND carries no colon for
+// the original `value:` rule to match). Plus one commented-out trace of the same shape.
+// A fix without a guard rots back — so this test walks every console.* call in the
 // PIN-bearing screens (comments included, since a commented log is one uncomment away) and fails
 // if a credential identifier or raw value reaches it.
 
@@ -37,6 +39,11 @@ const SECRET_VALUE = [
     /\bkey:\s*(?:event\.)?key\b/,
     // a bare `value:`/`password:`/`pin:` argument in a log object is the classic trace leak
     /[{,]\s*(?:value|password|pin)\s*:\s*(?:[A-Za-z_$][\w$]*|event\.key)\b/,
+    // Object SHORTHAND — `{ value, ... }` is the same leak with no colon to match. This form hid a
+    // live raw-PIN trace in login/index.tsx through the whole H1 sweep, so the guard must see it.
+    /[{,]\s*(?:value|password|pin|userPin|tpPin|oldPin|newPin|oldPassword|draftPassword|displayPassword|normalizedPassword|currentPassword|nextPassword|confirmPassword)\s*[,}]/,
+    // Positional argument — `console.error('login failed', password)`.
+    /[(,]\s*(?:value|password|pin|userPin|tpPin|oldPin|newPin|oldPassword|draftPassword|displayPassword|normalizedPassword|currentPassword|nextPassword|confirmPassword)\s*[,)]/
 ];
 
 /** Drop `.length` projections so "log the length" passes while "log the value" fails. */
@@ -104,6 +111,25 @@ test('no commented-out credential trace is left behind', () => {
 test('the scanner catches a leak when one is present', () => {
     const leaked = "console.error('Import failed:', err, userPin, tpPin)";
     assert.ok(SECRET_VALUE.some((p) => p.test(consoleSpans(leaked)[0].text)));
+});
+
+test('the scanner catches object shorthand and positional arguments', () => {
+    // Both forms existed as blind spots: shorthand `{ value,` carries no colon for the `value:`
+    // rule to find, and `log('x', password)` is not an object at all.
+    const shorthand = "console.warn('trace', { value, valueLen: value.length, userId })";
+    const positional = "console.error('login failed', password)";
+    for (const source of [shorthand, positional]) {
+        assert.ok(
+            SECRET_VALUE.some((p) => p.test(stripProjections(consoleSpans(source)[0].text))),
+            `missed: ${source}`,
+        );
+    }
+    // And the fixed form (length only) still passes.
+    const fixed = "console.warn('trace', { valueLen: value.length, userId })";
+    assert.equal(
+        SECRET_VALUE.some((p) => p.test(stripProjections(consoleSpans(fixed)[0].text))),
+        false,
+    );
 });
 
 test('the scanner allows length/boolean projections', () => {
