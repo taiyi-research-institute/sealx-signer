@@ -45,6 +45,12 @@ export enum SealxTopic {
     /** Migrate a PIN-keyed private-key record from the legacy pepper to the current one */
     KEY_MIGRATE = 'key-migrate',
 
+    /** Read the panel-facing protection-upgrade / re-export status (panel-only) */
+    GET_SECURITY_STATUS = 'get-security-status',
+
+    /** Record that a security prompt was shown, so the SW can cap nagging (panel-only) */
+    RECORD_SECURITY_PROMPT = 'record-security-prompt',
+
     /** Initialize the SealX service */
     INITIALIZE = 'initialize',
 

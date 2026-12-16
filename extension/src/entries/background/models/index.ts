@@ -79,6 +79,19 @@ export type SealxBaseInfo = {
     sessionTimeout?: number
     /** Pepper kind under which the stored private-key record(s) were written. */
     pepperKind?: 'public-legacy' | 'install'
+    /**
+     * Protection-upgrade / re-export prompt bookkeeping. `status` is 'pending' while the live
+     * record is still on the public-legacy pepper; 'done' once the user has run the upgrade.
+     * `upgradePrompts`/`reexportPrompts` cap the number of times the panel nags (soft, badge after).
+     * `lastBackupAt` lets us know whether a re-export is owed after an upgrade.
+     */
+    pepperUpgrade?: {
+        status: 'pending' | 'done'
+        upgradePrompts: number
+        reexportPrompts: number
+        at?: number
+        lastBackupAt?: number
+    }
     /** @deprecated numeric generation, superseded by pepperKind. Kept for reading old rows. */
     pepperVersion?: number
 };

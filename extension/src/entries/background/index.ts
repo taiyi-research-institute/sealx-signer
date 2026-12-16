@@ -8,6 +8,7 @@ import {
     generateSession,
     getAddressByPin,
     getSealxInfo,
+    getSecurityStatus,
     getSessionPrivateKey,
     getUser,
     initializeSealx,
@@ -17,10 +18,13 @@ import {
     pkHex,
     recordBundleFailure,
     recordBundleSuccess,
+    recordReexportPrompt,
+    recordUpgradePrompt,
     resetSealxPin,
     runWithSigningCapability,
     setSealxSessionTimeout
 } from "./state";
+import { ensureInstallPepper } from "./utils/install-pepper";
 import { decodeSession, decodeSessionPrivateKey, sessionKey } from "@src/core/utils/helper";
 import { sessionStore } from "@src/core/state";
 import { TabManager, type Eip712Struct } from "sealx-core";
@@ -133,16 +137,26 @@ const PANEL_OPEN_DEDUPE_MS = 500
 chrome.storage.session?.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' })?.catch(() => {})
 
 /**
- * Handles extension installation and startup
+ * Handles extension installation and startup.
+ *
+ * Provisions the per-install pepper BEFORE any record can be written, so a crash cannot strand a
+ * record under an unpersisted pepper. On `update`, if a wallet already exists we leave its
+ * pepperUpgrade bookkeeping for the panel to read (getSecurityStatus derives 'needs upgrade' from
+ * the live record's pepperKind), so nothing here needs to mutate records without a PIN.
  */
-chrome.runtime.onInstalled.addListener((details) => {
-    installDB('sealx', ['base-info', 'sealx-pk', 'user'], DB_VERSION).then((ok) => {
-        if (!ok) {
-            console.error('Failed to initialize SealX database')
-            return
-        }
-        initializeSealxInfo()
-    })
+chrome.runtime.onInstalled.addListener(async (details) => {
+    try {
+        await ensureInstallPepper()
+    } catch (error) {
+        // Without a pepper, hashPin cannot run; surface loudly rather than derive a bad material.
+        console.error('Failed to provision the install pepper; unlock will require it:', error)
+    }
+    const ok = await installDB('sealx', ['base-info', 'sealx-pk', 'user'], DB_VERSION)
+    if (!ok) {
+        console.error('Failed to initialize SealX database')
+    } else {
+        await initializeSealxInfo()
+    }
     revokeAllSessionSecrets()
     sessionStore.getState().clearAllSession()
     clearAllSessionRuntimeState()
@@ -157,6 +171,10 @@ chrome.runtime.onInstalled.addListener((details) => {
 })
 
 chrome.runtime.onStartup.addListener(() => {
+    // Defensive: ensureInstallPepper is idempotent + single-flight, so this is cheap on the
+    // common path and covers a storage anomaly that slipped past onInstalled.
+    ensureInstallPepper().catch((error) =>
+        console.error('onStartup pepper provisioning failed:', error))
     chrome.alarms.create('checkSealx', { periodInMinutes: 1 })
 })
 
@@ -495,6 +513,33 @@ messager.on(SealxTopic.KEY_MIGRATE, async (request: SealxRequest<{ pin: string, 
         throw new Error('Request rejected: sensitive operations must originate from the SealX panel.')
     }
     return await migratePrivateKey(request.payload.pin, request.payload.oldPin)
+})
+
+/**
+ * Panel-facing security status: whether to prompt the pepper protection upgrade and/or a
+ * backup re-export. Panel-only (never page-reachable) and read-only, so it carries no secret.
+ */
+messager.on(SealxTopic.GET_SECURITY_STATUS, async (request: SealxRequest) => {
+    if (!isPanelOrigin(request)) {
+        throw new Error('Request rejected: security status is panel-only.')
+    }
+    return await getSecurityStatus()
+})
+
+/**
+ * The panel reports that it showed a prompt, so the SW can enforce the soft cap and later switch
+ * to a badge. `kind` is 'upgrade' | 'reexport'. Panel-only, side-effect-free for pages.
+ */
+messager.on(SealxTopic.RECORD_SECURITY_PROMPT, async (request: SealxRequest<{ kind: 'upgrade' | 'reexport' }>) => {
+    if (!isPanelOrigin(request)) {
+        throw new Error('Request rejected: prompt accounting is panel-only.')
+    }
+    if (request.payload?.kind === 'reexport') {
+        await recordReexportPrompt()
+    } else {
+        await recordUpgradePrompt()
+    }
+    return true
 })
 
 /**

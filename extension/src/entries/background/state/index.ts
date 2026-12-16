@@ -27,6 +27,7 @@ interface PinThrottleState {
 }
 import { decodeEncryptedPrivateKey, encodePrivateKey, strToHex, KDF_VERSION_CURRENT } from "../utils/crypto";
 import { PEPPER_KIND_CURRENT } from "../utils/install-pepper";
+import { securityStatus } from "../utils/upgrade-policy";
 import { recordIdFromMaterial } from "../utils/record-identity";
 import { clampSessionTimeout } from "../utils/request-policy";
 import CryptoJS from "crypto-js";
@@ -708,6 +709,7 @@ export const migratePrivateKey = async (pin: string, oldPin: string): Promise<Mi
             }
         })
         await markPepperVersion()
+        await markProtectionUpgraded()
         console.log('[pepper-migration] migrated private-key record', legacy.address, 'to current pepper')
         return 'migrated'
     } catch (err) {
@@ -765,6 +767,104 @@ export const saveSealxInfo = async (info: SealxBaseInfo): Promise<SealxBaseInfo 
     } finally {
         db.close()
     }
+}
+
+/**
+ * Read-modify-write the pepperUpgrade bookkeeping on base-info (creates it if absent).
+ * Serialized through the DB lock so concurrent prompt increments can't lose updates.
+ */
+const updatePepperUpgrade = async (
+    patch: Partial<NonNullable<SealxBaseInfo['pepperUpgrade']>>,
+): Promise<void> => {
+    await withDbLock(async () => {
+        const db = sealxTable()
+        try {
+            const info = await db.getItem<SealxBaseInfo>(baseInfoKey)
+            if (!info) return
+            const base: NonNullable<SealxBaseInfo['pepperUpgrade']> = info.pepperUpgrade ?? {
+                status: 'pending', upgradePrompts: 0, reexportPrompts: 0,
+            }
+            info.pepperUpgrade = { ...base, ...patch }
+            await db.setItem(baseInfoKey, info)
+        } finally {
+            db.close()
+        }
+    })
+}
+
+/**
+ * Whether the CURRENT wallet still lives under the public-legacy pepper: a live (non-retired)
+ * record whose pepperKind is not 'install'. Drives the "needs upgrade" decision. Reads are cheap
+ * and never mutate; the record id alone can't tell us, so we look at the stamped pepperKind and
+ * fall back to "legacy" for pre-existing rows that predate the stamp.
+ */
+const walletOnLegacyPepper = async (): Promise<{ exists: boolean; onLegacy: boolean }> => {
+    const db = privateKeyTable()
+    try {
+        const rows = await db.getAll<PrivateKeyStoreRecord>()
+        const live = rows.filter(r => r && !r.retired)
+        if (live.length === 0) return { exists: false, onLegacy: false }
+        // Any live row not stamped 'install' is treated as legacy (undefined = pre-stamp = legacy).
+        const onLegacy = live.some(r => r.pepperKind !== PEPPER_KIND_CURRENT)
+        return { exists: true, onLegacy }
+    } catch (error) {
+        console.error('Failed to read wallet pepper kind:', error)
+        return { exists: false, onLegacy: false }
+    } finally {
+        db.close()
+    }
+}
+
+/**
+ * Compute the panel-facing security status (upgrade + re-export prompts), folding the pure
+ * upgrade-policy decision with persisted counters. Never throws: on read failure it reports a
+ * quiet state so the unlock flow is never blocked by status plumbing.
+ */
+export const getSecurityStatus = async (): Promise<{
+    needsUpgrade: boolean; needsReexport: boolean; reexportBadge: boolean;
+}> => {
+    try {
+        const info = await getSealxInfo()
+        const { exists, onLegacy } = await walletOnLegacyPepper()
+        const pu = info?.pepperUpgrade
+        const upgradedSinceLastBackup =
+            (pu?.status === 'done') &&
+            (pu.lastBackupAt ?? 0) < (pu.at ?? 0)
+        return securityStatus({
+            walletExists: exists,
+            onLegacyPepper: onLegacy,
+            upgradePrompts: pu?.upgradePrompts ?? 0,
+            reexportPrompts: pu?.reexportPrompts ?? 0,
+            upgradedSinceLastBackup,
+        })
+    } catch (error) {
+        console.error('getSecurityStatus failed; hiding prompts:', error)
+        return { needsUpgrade: false, needsReexport: false, reexportBadge: false }
+    }
+}
+
+/** Record that an upgrade prompt was shown (bumps the soft-cap counter). */
+export const recordUpgradePrompt = async () => {
+    const info = await getSealxInfo()
+    const current = info?.pepperUpgrade?.upgradePrompts ?? 0
+    await updatePepperUpgrade({ upgradePrompts: current + 1 })
+}
+
+/** Record that a re-export prompt was shown. */
+export const recordReexportPrompt = async () => {
+    const info = await getSealxInfo()
+    const current = info?.pepperUpgrade?.reexportPrompts ?? 0
+    await updatePepperUpgrade({ reexportPrompts: current + 1 })
+}
+
+/** Mark the protection upgrade complete (starts the re-export obligation clock). */
+export const markProtectionUpgraded = async () => {
+    await updatePepperUpgrade({ status: 'done', at: Date.now() })
+}
+
+/** Mark that a fresh backup was taken (clears the re-export obligation). */
+export const markBackupTaken = async () => {
+    await updatePepperUpgrade({ lastBackupAt: Date.now(), reexportPrompts: 0 })
 }
 
 /**

@@ -1,0 +1,27 @@
+export declare const MAX_PROMPTS: number;
+export declare const TOMBSTONE_TTL_MS: number;
+
+export interface UpgradeInput {
+    walletExists: boolean;
+    onLegacyPepper: boolean;
+    prompts?: number;
+}
+export interface ReexportInput {
+    upgradedSinceLastBackup: boolean;
+    prompts?: number;
+}
+export interface SecurityState {
+    walletExists: boolean;
+    onLegacyPepper: boolean;
+    upgradePrompts?: number;
+    reexportPrompts?: number;
+    upgradedSinceLastBackup: boolean;
+}
+
+export declare function decideUpgrade(s: UpgradeInput): { action: 'none' | 'prompt' };
+export declare function decideReexport(s: ReexportInput): { action: 'none' | 'prompt' | 'badge' };
+export declare function securityStatus(state: SecurityState): {
+    needsUpgrade: boolean;
+    needsReexport: boolean;
+    reexportBadge: boolean;
+};

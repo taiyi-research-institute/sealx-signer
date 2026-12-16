@@ -262,6 +262,31 @@ export const pkHex = async (
     }, SealxTopic.PK_HEX)
 }
 
+/**
+ * Reads the panel-facing security status (whether to prompt the protection upgrade and/or a
+ * backup re-export). Never throws for the caller: on failure the UI just shows no prompt.
+ */
+export const getSecurityStatus = async (): Promise<{
+    needsUpgrade: boolean; needsReexport: boolean; reexportBadge: boolean;
+}> => {
+    try {
+        return await sendMessage<{ needsUpgrade: boolean; needsReexport: boolean; reexportBadge: boolean }>(
+            true, SealxTopic.GET_SECURITY_STATUS,
+        )
+    } catch {
+        return { needsUpgrade: false, needsReexport: false, reexportBadge: false }
+    }
+}
+
+/** Tell the SW that a security prompt was shown, so it can cap the nagging. Best-effort. */
+export const recordSecurityPrompt = async (kind: 'upgrade' | 'reexport'): Promise<void> => {
+    try {
+        await sendMessage<boolean>({ kind }, SealxTopic.RECORD_SECURITY_PROMPT)
+    } catch (error) {
+        console.warn('[recordSecurityPrompt] skipped:', error)
+    }
+}
+
 export const sign = async (userId: string, host: string, signContent: Eip712Struct | Eip712Struct[]): Promise<{ signature: string, address: string } | { signature: string, address: string }[] | null> => {
     return await sendMessage({ userId, host, signContent }, SealxTopic.SIGN)
 }
