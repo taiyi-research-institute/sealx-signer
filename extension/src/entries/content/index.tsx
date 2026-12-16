@@ -173,7 +173,7 @@ observer.observe(document.documentElement, { childList: true, subtree: true });
 // ========== Key relay via commands shortcut + storage ==========
 // Two activation paths:
 // 1. chrome.commands shortcut → background → runtime.sendMessage → here
-// 2. Password component in side panel → storage.session → onChanged → here
+// 2. Password component in side panel → storage.local → onChanged(local) → here
 
 // Path 1: global keyboard shortcut (Ctrl/Cmd+Shift+K)
 chrome.runtime.onMessage.addListener((message: Record<string, unknown>) => {
@@ -185,8 +185,12 @@ chrome.runtime.onMessage.addListener((message: Record<string, unknown>) => {
     }
 });
 
-// Path 2: storage.session broadcast (all content scripts on all tabs hear this)
-chrome.storage.onChanged.addListener((changes) => {
+// Path 2: storage.local broadcast (all content scripts on all tabs hear this).
+// Must be the LOCAL area: the background pins chrome.storage.session to TRUSTED_CONTEXTS, and at
+// that level content scripts have no session access and receive no session onChanged events — so
+// a session-based arm signal never reached them (the relay was silently dead).
+chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== 'local') return;
     if (changes.sealxArmKeyRelay) {
         const val = changes.sealxArmKeyRelay.newValue;
         if (val && val !== 0) {

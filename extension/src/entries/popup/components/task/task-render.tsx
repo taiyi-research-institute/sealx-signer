@@ -1,6 +1,6 @@
-import DOMPurify from 'dompurify';
 import type React from 'react';
 import { useCallback, useEffect, useMemo, useState, memo, useRef } from 'react';
+import { sanitizePanelHtml } from '../../utils/safe-html';
 import {
   convertToISOFormat,
   type SignContent,
@@ -188,7 +188,7 @@ export const DefaultTemplateRender = memo(
         template: templates[props.command] ?? '',
       });
       if (type === 'rendered') {
-        setSafeHtml(DOMPurify.sanitize(output));
+        setSafeHtml(sanitizePanelHtml(output));
         // 可以在这里更新 UI 或执行后续逻辑
       }
       if (type === 'error') {
@@ -202,7 +202,9 @@ export const DefaultTemplateRender = memo(
       // Sanitize and render the template with context
       return (
         <div
-          dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(safeHtml) }}
+          // Already sanitized by sanitizePanelHtml at the store boundary; re-sanitizing
+          // sanitized markup is an mXSS risk, not a second defence.
+          dangerouslySetInnerHTML={{ __html: safeHtml }}
         ></div>
       );
     }
@@ -409,7 +411,7 @@ export interface OutsideTemplateRenderProps extends React.HTMLAttributes<HTMLDiv
  */
 export const OutsideTemplateRender = memo(
   ({ render, ...props }: OutsideTemplateRenderProps) => {
-    const safeHtml = DOMPurify.sanitize(render);
+    const safeHtml = sanitizePanelHtml(render);
     const className = `sx-outside-template ${props.className ?? ''}`.trim();
     return (
       <div

@@ -91,11 +91,12 @@ while the blocking delta scans stay green for commits that don't introduce a new
 
 ### Mitigations already shipped
 
-- **Production builds no longer ship the literal.** `publish.yml` builds with
+- **Production builds no longer ship the literal.** `release-extension.yml` builds with
   `SEALX_REQUIRE_SECRETS=1` + the `VITE_SEALX_KEY` CI secret, so
   `extension/vite-config/base.ts` fails the build if it is missing and the
-  `LEGACY_SEALX_KEY` fallback is stripped from the release bundle. (Local builds
-  still fall back to `.env` / source — fine for dev.)
+  `LEGACY_SEALX_KEY` fallback is stripped from the release bundle. That workflow also
+  builds strictly from the `extension-v*` tag's commit, so what is published is what was
+  reviewed. (Local builds still fall back to `.env` / source — fine for dev.)
 - **Wallet storage hardened transparently.** Records are now encrypted with a
   stronger KDF (PBKDF2 100k → 600k) and legacy records are **auto-upgraded on the
   next unlock** without changing the user's PIN (see
@@ -109,6 +110,36 @@ while the blocking delta scans stay green for commits that don't introduce a new
 - **Still open (Step B):** rotating `SEALX_KEY` itself (so the leaked pepper is
   dead) — deferred because it changes record ids and invalidates already-exported
   encrypted key bundles; tracked in the migration doc.
+- **Background intake is default-deny.** The content-script bridge relays any message
+  carrying a `header`, so trust is decided by transport, not by claimed fields:
+  the background stamps `header.senderOrigin` **unconditionally** from the real
+  `chrome.runtime.MessageSender`, `isPanelOrigin` pins it to *this* extension's own origin
+  (`chrome.runtime.getURL('')`), and `extension/src/entries/background/utils/topic-acl.js`
+  lists the only page-reachable topics (`connect`, `close`, `check-initialized`) — every
+  other handler must be panel-gated or a unit test fails. Site identity for page traffic is
+  derived from the transport (`hostFromTransport`), never from `header.host`, which the
+  sending page controls; attacker-supplied numbers/strings are bounded before they reach
+  durable storage (`request-policy.js` — e.g. the auto-lock timeout, which previously let any
+  website disable itself). Proofs: `extension/test/topic-acl.test.mjs`,
+  `extension/test/request-policy.test.mjs`, `extension/test/panel-origin.test.mjs`.
+  Note the boundary: this defends the panel **from web pages**, not the panel from its own
+  code — an XSS inside an extension page remains full compromise.
+- **Site-supplied markup is allowlisted, not merely sanitized.** `signContent.layout.template`
+  is attacker HTML and its `domain.salt` check only re-digests the attacker's own inputs, so it
+  authenticates nothing. The template is *compiled* inside the sandbox page (its own CSP permits
+  the code-generation `_.template` needs; the panel's `script-src 'self'` does not, and the
+  sandbox has no `chrome.*` access), and the resulting HTML reaches the panel through a
+  frame-identity-authenticated bridge. Before injection, `popup/utils/safe-html.js` now applies
+  a strict allowlist — no URI attributes, no `<style>`/`<link>`, no interactive/foreignObject
+  elements, `KEEP_CONTENT: false`, and cosmetic-only inline CSS with `position`/`z-index`/
+  `inset`/`transform`/`display`/`visibility`/`opacity`/`url()`/`!important` stripped, so hostile
+  markup cannot cover the figures it is meant to disclose. CSP already stops injected script
+  from *executing*; this stops the redressing, navigation and subresource paths CSP cannot see.
+  Proofs: `extension/test/safe-html.test.mjs`. `<img>` is the single audited URI exception:
+  absolute `https:` only (no `http:`, no protocol-relative, no `data:`/`blob:`, no credentials),
+  never an `.svg`/`.svgz` path, dimensions clamped to 96px, no inline style on the image, and
+  `src`/`srcset` stripped from every other element — a rejected icon loses its `src` and requests
+  nothing, so it degrades visibly instead of silently.
 
 
 ## Fixing a failed gate

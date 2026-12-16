@@ -30,6 +30,13 @@ import { createAuthStore } from './utils/auth-store';
 import { verifyRequestAuth } from './utils/verify-request-auth';
 import { createNonceStore } from './utils/nonce-store';
 import { isPanelOrigin } from './utils/panel-origin';
+import { isTopicAllowed } from './utils/topic-acl';
+import {
+    hostFromTransport,
+    normalizeSessionTimeout,
+    normalizeSiteTitle,
+    normalizeUserId,
+} from './utils/request-policy';
 
 // Gray switch: verify + log auth on sensitive handlers, but only reject when true.
 // TODO(security): flip to true (and set VITE_ENFORCE_AUTH=true) only after ENFORCE_AUTH
@@ -164,12 +171,27 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
  * Handles connection requests from other extension contexts
  */
 messager.on(SealxTopic.CONNECT, async (request: SealxRequest<{ userId: string, title: string }>) => {
-    const userId = request.payload.userId
-    const title = request.payload.title
-    const host = request.header.host
+    // CONNECT is page-reachable by design (it is the SDK entry point), so the site it acts on
+    // must come from the TRANSPORT, not from header.host — that field is built from
+    // window.location.host on the sending side and is entirely attacker-controlled. Trusting it
+    // let any page create records for a foreign host, clear another site's session, and drive
+    // the panel's connect flow with a spoofed host. The panel may name the site it acts for.
+    const transportHost = hostFromTransport(request.header?.senderOrigin)
+    const host = isPanelOrigin(request) ? (request.header?.host || transportHost) : transportHost
+    if (!host) {
+        throw new Error('Request rejected: could not determine the requesting site from the message transport.')
+    }
+    const identity = normalizeUserId(request.payload?.userId)
+    if (!identity.ok) {
+        throw new Error(`Request rejected: invalid userId (${identity.reason}).`)
+    }
+    const userId = identity.userId
+    const title = normalizeSiteTitle(request.payload?.title)
     console.warn('[TRACE-CONNECT:BG] received CONNECT', {
         payloadUserId: userId,
-        headerHost: host,
+        headerHost: request.header?.host,
+        transportHost,
+        host,
         title,
         hasSession: !!sessionStore.getState().session,
         sessionUserId: sessionStore.getState().session?.userId,
@@ -189,7 +211,7 @@ messager.on(SealxTopic.CONNECT, async (request: SealxRequest<{ userId: string, t
     if (
         state.session &&
         state.session.expire > (Date.now() + 10000) &&
-        state.session.userId === userId &&
+        String(state.session.userId) === userId &&
         state.session.host === host &&
         getSessionPrivateKey(host, userId)
     ) {
@@ -255,11 +277,24 @@ messager.onForward(MessageChannel.POPUP, async (request: SealxRequest) => {
     if (!request.header.tabId && TabManager.getInstance().currentTabId) {
         request.header.tabId = TabManager.getInstance().currentTabId
     }
-    const userId = request.header.userId
-    const host = request.header.host
+    // This relay only runs for messages ARRIVING at the background addressed to the panel, which
+    // in practice means page traffic through the content bridge. header.host is the sender's own
+    // claim (built from window.location.host), so binding it here let any website poison the
+    // panel's connected host/userId and the pending-request cache the panel self-routes from.
+    // Prefer the transport origin; honour a claimed host only for genuine panel requests.
+    const transportHost = hostFromTransport(request.header?.senderOrigin)
+    const host = transportHost || (isPanelOrigin(request) ? request.header?.host : '')
+    const identity = normalizeUserId(request.header?.userId)
     const state = sessionStore.getState()
-    if (host) state.setHost(host)
-    if (userId) state.setUserId(userId)
+    if (host) {
+        // Write the resolved host back: the cached request below is what the panel reads.
+        request.header.host = host
+        state.setHost(host)
+    }
+    if (identity.ok) {
+        request.header.userId = identity.userId
+        state.setUserId(identity.userId)
+    }
     await requestCache.set(withReceivedAt(request, Date.now()))
     // Store request in session cache — panel self-routes from cache on load.
     // Panel opens via gesture channel (content script click listener).
@@ -399,7 +434,10 @@ messager.on(SealxTopic.CHECK_INITIALIZED, async () => {
  * Gets the current screen off timeout setting
  * @returns Promise resolving to the timeout value in minutes (defaults to 5 if not set)
  */
-messager.on(SealxTopic.GET_SCREEN_OFF_TIMER, async () => {
+messager.on(SealxTopic.GET_SCREEN_OFF_TIMER, async (request: SealxRequest) => {
+    if (!isTopicAllowed(SealxTopic.GET_SCREEN_OFF_TIMER, request)) {
+        throw new Error('Request rejected: the screen timer is panel-only.')
+    }
     const res = await getSealxInfo()
     return res?.sessionTimeout ?? 5
 })
@@ -410,8 +448,18 @@ messager.on(SealxTopic.GET_SCREEN_OFF_TIMER, async () => {
  * @returns Promise resolving when the timeout is updated
  */
 messager.on(SealxTopic.SET_SCREEN_OFF_TIMER, async (request: SealxRequest<number>) => {
-    await setSealxSessionTimeout(request.payload)
-    return request.payload
+    if (!isTopicAllowed(SealxTopic.SET_SCREEN_OFF_TIMER, request)) {
+        throw new Error('Request rejected: the screen timer is panel-only.')
+    }
+    // This value is a durable security policy input: it feeds session expiry
+    // (state/index.ts: expire = Date.now() + sessionTimeout * 60_000) and survives restarts.
+    // An unvalidated payload let any page disable auto-lock permanently, so validate first.
+    const timeout = normalizeSessionTimeout(request.payload)
+    if (!timeout.ok) {
+        throw new Error(`Request rejected: invalid session timeout (${timeout.reason}).`)
+    }
+    await setSealxSessionTimeout(timeout.minutes)
+    return timeout.minutes
 })
 
 /**
@@ -444,6 +492,11 @@ messager.on(SealxTopic.KEY_MIGRATE, async (request: SealxRequest<{ pin: string, 
  * @returns Promise resolving to boolean indicating session status
  */
 messager.on(SealxTopic.CHECK_SESSION_EXPIRED, async (_request: SealxRequest<{ userId: string, host: string }>) => {
+    // Panel-only: the payload names an ARBITRARY host+userId, so page access here is a
+    // session-presence oracle over other sites' identities.
+    if (!isTopicAllowed(SealxTopic.CHECK_SESSION_EXPIRED, _request)) {
+        throw new Error('Request rejected: session checks must originate from the SealX panel.')
+    }
     return await checkSessionExpire(_request.payload.userId, _request.payload.host)
 })
 

@@ -1,1 +1,1 @@
-export declare const isPanelOrigin: (req: { header?: { tabId?: number } | null } | null | undefined) => boolean;
+export declare const isPanelOrigin: (req: { header?: { senderOrigin?: string; tabId?: number } | null } | null | undefined) => boolean;

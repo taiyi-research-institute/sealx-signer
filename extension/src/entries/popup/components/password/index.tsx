@@ -160,20 +160,26 @@ export const Password = ({
 
   // Keyboard relay for side panel in browser fullscreen:
   // The side panel doesn't receive keyboard events when the web page has focus.
-  // Use chrome.storage.session — ALL tabs' content scripts hear onChanged,
+  // Use chrome.storage.local — ALL tabs' content scripts hear onChanged for the local area,
   // so we don't need to know which tab has the content script.
+  //
+  // NOT storage.session: the background sets session access to TRUSTED_CONTEXTS
+  // (entries/background/index.ts), and at that level content scripts cannot access
+  // chrome.storage.session and receive no onChanged events for it — the relay never armed.
+  // The payload is only an arm timestamp (no secret), and the content side auto-disarms after
+  // PIN_KEY_RELAY_TIMEOUT_MS, so persisting a stale value is harmless (it arms on change only).
   useEffect(() => {
     if (!shouldAutoFocus || readonly) return;
     if (document.body.getAttribute('popup-mode') !== 'sidepanel') return;
-    console.log('[Password:relay] requesting ARM via storage.session');
-    chrome.storage.session
+    console.log('[Password:relay] requesting ARM via storage.local');
+    chrome.storage.local
       .set({ sealxArmKeyRelay: Date.now() })
       .catch(() => {});
     return () => {
       console.log(
-        '[Password:relay] unmounting — setting STOP via storage.session',
+        '[Password:relay] unmounting — setting STOP via storage.local',
       );
-      chrome.storage.session.set({ sealxArmKeyRelay: 0 }).catch(() => {});
+      chrome.storage.local.set({ sealxArmKeyRelay: 0 }).catch(() => {});
     };
   }, [shouldAutoFocus, readonly]);
 

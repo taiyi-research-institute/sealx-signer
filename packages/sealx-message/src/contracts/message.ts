@@ -25,6 +25,13 @@ export interface SealxHeader {
     tabId?: number
     fullscreen?: boolean
     receivedAt?: number
+    /**
+     * Transport-level origin, stamped by the background from the real
+     * chrome.runtime.MessageSender on receipt (sender.origin ?? sender.url). An extension
+     * page (popup/side panel) yields `chrome-extension://<id>/...`; anything forwarded by a
+     * content script yields the web-page URL. A web page cannot forge this.
+     */
+    senderOrigin?: string
     /** HMAC auth envelope for panel-originated sensitive requests (SIGN/BIND_PK). */
     _auth?: { sessionId: string; issuedAt: number; requestId: string; sig: string }
 }
