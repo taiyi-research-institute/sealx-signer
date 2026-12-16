@@ -119,13 +119,20 @@ while the blocking delta scans stay green for commits that don't introduce a new
   What it defeats: cross-user precomputation (adversary with a harvested record + the old public
   pepper). What it does NOT claim: defense against a copy of the whole profile, where the pepper
   and ciphertext sit together — that stays on PIN entropy + the 600k KDF + the persisted throttle.
-  Existing users keep unlocking (dual-material resolution), then `migrateSessionKey` rewrites the
-  record under the install pepper, verifies it, and TOMBSTONES the legacy row (`retired`) so
-  rollback stays possible. The id algebra and the pepper module are pinned by
-  `extension/test/record-identity.test.mjs` and `extension/test/install-pepper.test.mjs`.
-- **Known limits / still open:** (1) A backup bundle's key is still `hashPin(tempPin)` (pepper-
-  bound). Import currently tries BOTH pepper materials so old bundles survive the switch, but the
-  real fix is the pepper-free v2 envelope (see the plan / `docs/wallet-kdf-migration.md`). (2) The
+  Existing users keep unlocking (dual-material resolution, `utils/record-candidates.js`); the rewrite
+  itself runs **only** when the user accepts the prompt on `/security-upgrade`. It is not chained
+  before other PIN-bearing operations, because `KEY_MIGRATE` verifies the PIN against the persistent
+  throttle and chaining billed one typo twice. It verifies the re-encrypted copy, then TOMBSTONES the
+  legacy row (`retired`) so rollback stays possible, and every rewrite stamps `pepperKind` from the
+  material that actually MATCHED — a legacy row that only received a KDF bump must keep reporting
+  itself legacy, or its upgrade prompt silently disappears forever. Pinned by
+  `extension/test/record-identity.test.mjs`, `extension/test/install-pepper.test.mjs`,
+  `extension/test/record-candidates.test.mjs` and `extension/test/pepper-stamp.test.mjs`.
+- **Known limits / still open:** (1) The backup envelope is now keyed with install-independent
+  material (`hashPinLegacy(tempPin)`) so a re-exported bundle survives a reinstall — but it is still
+  the v1 shape: the outer KDF is PBKDF2@100k and the inner key mixes in one-time session metadata
+  (`sessionId`/`expire`). The self-describing, recovery-password-only v2 envelope is the remaining fix
+  (see the plan / `docs/wallet-kdf-migration.md`). (2) The
   PIN stays 6 chars for memorability; entropy of the *login* secret is therefore modest — mitigation
   is the per-install pepper (kills precomputation) + 600k KDF + persisted throttle, with weak-PIN
   warnings planned. The *backup* secret is the offline-brute-forcable one and is being strengthened

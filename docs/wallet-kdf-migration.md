@@ -71,13 +71,24 @@ pnpm --dir extension build
 
 1. pepper 现由 `utils/install-pepper.js` 在**安装时**用 `crypto.getRandomValues` 生成，持久化到
    `chrome.storage.local`，`hashPin` 运行时读取（异步）。全新安装直接落在新 pepper 上。
-2. popup 在每个带 PIN 的操作前调用 `migrateSessionKey(pin)`，发送 `KEY_MIGRATE { pin: hashPin(pin), oldPin: hashPinLegacy(pin) }`。
+2. **轮换只在用户确认后执行**：面板 `/security-upgrade` 页调用 `migrateSessionKey(pin)`，发送
+   `KEY_MIGRATE { pin: hashPin(pin), oldPin: hashPinLegacy(pin) }`。其它带 PIN 的操作（登录/导出/导入/改 PIN）
+   **不再**预先调用它——`KEY_MIGRATE` 会校验并计入 PIN 节流，串在另一个校验前面会让一次输错扣**两次**额度
+   （10 次实际只剩 5 次），而且违反「提示后才升级」的产品决策。
 3. background `migratePrivateKey(newM, oldM)`：先按新 id 查（已在新 pepper → 跳过）；否则按旧（公开）pepper
    的 id 取出老记录 → 用**旧材料解密** → 用**新 pepper/KDF 重新加密**（id 变为新 id）→ **先写新记录并验证可解，
    再把老记录标记 `retired`（墓碑，不删除）**；失败绝不丢失可解锁副本。
 4. 解锁解析按 `[新 pepper 材料, 公开 pepper 材料]` 顺序命中，并用**命中的那个材料**解密；`retired` 行被跳过。
    因此升级前老用户用同一个 PIN 仍能解锁。
 5. 记录与 `base-info` 标记 `pepperKind`（`install` / `public-legacy`）与 `pepperUpgrade` 便于观测/回滚。
+   **`pepperKind` 必须由「实际命中的材料」决定，不能写死**：解锁时的透明 KDF 升级（v1→600k）会重写同一条记录，
+   若把 `pepperKind` 硬编码成 `install`，老 pepper 记录就会被贴上「已受保护」的标签，`walletOnLegacyPepper()`
+   从此漏报、升级提示永久消失（这条曾在 P1 代码里真实发生，现由 `test/pepper-stamp.test.mjs` +
+   `test/record-candidates.test.mjs` 钉住；同一条路径还断言 KDF 升级**不得改变记录 id**）。
+6. **检测在安装/升级时，执行在解锁时**：`onInstalled` 在 `initializeSealxInfo()` 覆盖 `version` **之前**读取存量
+   base-info，`seedProtectionDetection()` 按纯函数 `decideUpgradeSeed()` 判定后写入一次
+   `pepperUpgrade = { status:'pending', detectedAt, fromVersion }`；已有记录不覆盖（否则每次发版都会重置提示计数、
+   把已升级用户退回 pending）。全新安装不打标记（其记录天然生在新 pepper 上）。
 
 ### 为什么旧公开 pepper 必须继续内置（而非删除或只放 env）
 
@@ -93,9 +104,15 @@ pnpm --dir extension build
 
 ### 已知限制（Step C 处理）
 
-- 导出包（`ecSession`）的密钥仍是 `hashPin(tempPin)`，**掺 pepper**。当前导入已尝试「新 pepper 材料 + 公开 pepper
-  材料」两套，故 pepper 切换后旧包仍可导入；但根治方案是 pepper-free 的 **v2 备份格式**（自描述、密钥只从恢复口令
-  派生），见发布计划。
+- 导出包（`ecSession`）的**外层密钥已改为与安装无关**：`export.tsx` 用 `hashPinLegacy(tpPin)`（旧公开 pepper 派生，
+  跨安装确定）而不是 `hashPin(tpPin)`（每安装随机）。原因：备份的唯一秘密是恢复口令，pepper 不参与也不会削弱安全性；
+  若把每安装 pepper 掺进备份密钥，用户在升级后按引导重新导出的文件将**在重装/换机/丢失 profile 后永远无法解开**
+  ——等于把唯一备份变成垃圾。导入侧按 `[公开 pepper 材料, 安装 pepper 材料]` 顺序尝试，因此老包（公开盐）与新包
+  （同样公开盐）都能命中，且**旧版本构建也能导入新版本导出的包**（不构成新的回滚边界）。
+  仍然遗留的问题：外层 KDF 是 sealx-core 的 PBKDF2@100k、内层密钥仍掺一次性会话元数据（`sessionId/expire`），
+  根治靠自描述的 **v2 备份格式**（见发布计划 P2）。
+- 仅由 `44f42f5..ccc7541` 这段**未发布**开发构建导出的包是以每安装 pepper 材料加密的：换安装后不可导入，
+  在装有新构建的**同一** profile 上仍可导入（第二个候选）。这些构建未上过商店，无需对外说明。
 - `LEGACY_PBKDF2_SALT` 已随无调用方的 PIN-HMAC 死代码删除；`VITE_PBKDF2_SALT` 不再需要。
 
 ### 决策记录
@@ -104,4 +121,14 @@ pnpm --dir extension build
 - 2026-12-16：**改为每安装随机 pepper**，删除 env 三件套与 `vite-config/base.ts` 的构建期 pepper 校验；轮换在用户
   下次解锁时自动完成（`migrateSessionKey`），墓碑保留使回滚可行；面板「安全升级提示 + 一键确认 + 引导重新导出」
   为后续 UI 任务。旧导出包暂靠双材料回退兜底，v2 格式后续落地。
+- 2026-12-16（复核更正）：**轮换不再自动发生**。P1 收尾时发现三处缺陷，均已修复并加守卫：
+  (1) 透明 KDF 升级把 `pepperKind` 写死成 `install`，使老 pepper 记录被误标为已受保护 → 升级提示对真实老用户
+  **永不出现**；现按命中的材料盖章，且 KDF 升级必须保持 id 不变。
+  (2) 导出/导入/改 PIN 前都会先跑一次 `migrateSessionKey`，一次输错 PIN 计两次失败（额度砍半），且属静默轮换；
+  现只在 `/security-upgrade` 执行。
+  (3) 备份外层密钥若掺每安装 pepper，会让「升级后引导重新导出」的文件在重装后不可解；现固定用与安装无关的材料。
+  另：`onInstalled{update}` 现在会打 `pepperUpgrade` 标记（`detectedAt`/`fromVersion`），3 次提示后 Key Management
+  保留徽标（此前 `decideUpgrade` 直接返回 `none`，徽标永远不出现）。**唯一保留的整表清空**在 `initializeSealx`
+  （新建钱包/导入覆盖）：导入意味着替换钱包，被替换的老 pepper 墓碑**故意**一并清除——回滚到旧构建只会复活一个
+  已被取代的私钥。
 

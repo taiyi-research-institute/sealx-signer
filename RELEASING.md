@@ -59,10 +59,15 @@ an upgrade.
 - **Existing users.** A wallet created under the old public pepper still lives under that id. The
   unlock path resolves by BOTH materials (install-pepper first, then the retained public pepper via
   `hashPinLegacy`), so an existing user keeps unlocking with the same PIN on the first login after
-  the update. `migrateSessionKey` (run before login/export/import/reset) then rewrites the record
-  under the install pepper, verifies the re-encrypted copy, and TOMBSTONES the legacy row
-  (`retired`/`retiredAt`) rather than deleting it. KDF strength (100k → 600k) still upgrades per
-  record on the same unlock. All of it is best-effort: a failed migration leaves the old record
+  the update — nothing has to migrate for the wallet to work. The migration itself runs **only** when
+  the user accepts the prompt on the `/security-upgrade` screen (`migrateSessionKey` → `KEY_MIGRATE`):
+  it rewrites the record under the install pepper, verifies the re-encrypted copy, and TOMBSTONES the
+  legacy row (`retired`/`retiredAt`) rather than deleting it. It is deliberately NOT chained before
+  login/export/import/reset: `KEY_MIGRATE` verifies the PIN against the persistent throttle, so
+  chaining it billed one typo twice (10 attempts became 5) and rotated the pepper without consent.
+  KDF strength (100k → 600k) still upgrades per record on the same unlock — and keeps the record's
+  `pepperKind` honest (a legacy row that only got a KDF bump must still report as legacy, or its
+  upgrade prompt disappears). All of it is best-effort: a failed migration leaves the old record
   working.
 - **The public pepper literal must stay compiled in.** It is the ONLY thing that can locate
   pre-upgrade records, and it is public (committed to git history), so unlike a real secret it must
@@ -77,7 +82,17 @@ an upgrade.
   knows the public pepper) rather than deleted, rolling the store back below this build still
   unlocks — until the user re-forwards. Records rewritten with `kdfVersion: 2` are NOT decodable by
   builds before `6628fce` (they hardcode 100k and ignore the field), so do not roll back below that
-  build regardless.
+  build regardless. Two exceptions to the tombstone window: importing a backup (`initializeSealx`)
+  wipes the whole key store **including tombstones** — that is intentional, since an import replaces
+  the wallet and rolling back would resurrect a superseded private key — and a PIN reset deletes the
+  old-material row rather than retiring it, so the previous PIN must keep working nowhere.
+- **Backups stay portable.** The export envelope is keyed with `hashPinLegacy(tpPin)`, i.e. the
+  public-pepper material, which is identical on every installation. Keying it with the per-install
+  pepper would have made a backup re-exported after the upgrade impossible to open after a reinstall
+  or on a new machine — the pepper is not part of the backup's security (the recovery password is),
+  so binding the file to it only bought fragility. Import tries the install-independent candidate
+  first, then the install-pepper one. Consequence for releases: a bundle written by this build is
+  also readable by *older* builds, so it does not add a rollback boundary.
 - **One-time PIN re-entry.** An update clears `chrome.storage.session` (where the per-login auth
   secret lives, never persisted by design), so the first use after an update asks for the PIN.
 - **Site bindings re-link once.** `connect` and the POPUP relay resolve the site from the transport
@@ -87,14 +102,22 @@ an upgrade.
   builds, so a dev-loaded extension and the store package have different IDs and therefore
   different storage. Test upgrades against the store-mode package.
 
-Pre-publish upgrade check:
+Pre-publish upgrade check (the side panel cannot be driven by Playwright — do this by hand):
 
 1. Install the previous store version → initialize → sign once → export a backup.
-2. Load the new build over it → unlock with the SAME PIN (dual-material must find the old record) →
-   confirm the record migrated (`pepperKind: 'install'`, legacy row `retired: true`) and signing
-   works → then import the old backup (both tpPin materials must be tried).
-3. Confirm a brand-new install on the new build provisions a pepper and creates a record under it.
-4. Keep the previous ZIP available until step 2 passes in a staged rollout.
+2. Load the new build over it → unlock with the SAME PIN (dual-material must find the old record;
+   a *wrong* PIN must cost exactly ONE throttle attempt, not two) → confirm the Security Upgrade
+   prompt actually appears (it is derived from the live record's `pepperKind`; if the transparent KDF
+   bump mislabels the row the prompt silently never shows) → accept it and confirm the record
+   migrated (`pepperKind: 'install'`, legacy row `retired: true`) and signing works.
+3. Re-export, then import that file into a **different profile / clean install** — this is the check
+   that the bundle key is install-independent. Then import the OLD backup here (both tpPin materials
+   must still be tried).
+4. Click "Later" three times across logins: the 4th login must NOT interrupt, and Key Management must
+   still show the badge entry point.
+5. Confirm a brand-new install on the new build provisions a pepper, creates a record under it, and
+   shows **no** upgrade prompt.
+6. Keep the previous ZIP available until step 2 passes in a staged rollout.
 
 ## Notes
 
