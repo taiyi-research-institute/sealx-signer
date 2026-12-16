@@ -15,6 +15,13 @@ export interface PrivateKey {
 }
 
 /**
+ * Which pepper derived a record's pin material (and therefore its storage id).
+ *  - 'install': per-install random pepper (current).
+ *  - 'public-legacy': the historical, publicly-known build constant.
+ */
+export type PepperKind = 'public-legacy' | 'install'
+
+/**
  * Represents the final stored record of an encrypted private key.
  * Contains the double-encrypted data and all required decryption parameters.
  * 
@@ -56,7 +63,7 @@ export interface PrivateKeyStoreRecord {
      *  - 'public-legacy' (or undefined on pre-existing rows): the historical public pepper.
      * The storage id depends on the hashed pin material, so this drives migration/dual lookup.
      */
-    pepperKind?: 'public-legacy' | 'install'
+    pepperKind?: PepperKind
     /** @deprecated numeric generation, superseded by pepperKind. Kept for reading old rows. */
     pepperVersion?: number
 }
@@ -78,12 +85,15 @@ export type SealxBaseInfo = {
     installedTime: number;
     sessionTimeout?: number
     /** Pepper kind under which the stored private-key record(s) were written. */
-    pepperKind?: 'public-legacy' | 'install'
+    pepperKind?: PepperKind
     /**
      * Protection-upgrade / re-export prompt bookkeeping. `status` is 'pending' while the live
      * record is still on the public-legacy pepper; 'done' once the user has run the upgrade.
      * `upgradePrompts`/`reexportPrompts` cap the number of times the panel nags (soft, badge after).
      * `lastBackupAt` lets us know whether a re-export is owed after an upgrade.
+     * `detectedAt`/`fromVersion` record WHEN an existing install was first seen to predate the
+     * per-install pepper (written once, on `onInstalled{reason:'update'}`, before base-info's
+     * `version` is overwritten) — the audit anchor for the rollout and for tombstone expiry.
      */
     pepperUpgrade?: {
         status: 'pending' | 'done'
@@ -91,6 +101,8 @@ export type SealxBaseInfo = {
         reexportPrompts: number
         at?: number
         lastBackupAt?: number
+        detectedAt?: number
+        fromVersion?: string
     }
     /** @deprecated numeric generation, superseded by pepperKind. Kept for reading old rows. */
     pepperVersion?: number

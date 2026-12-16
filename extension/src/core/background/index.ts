@@ -139,7 +139,13 @@ export const checkPin = async (pin: string): Promise<boolean> => {
  * per-install pepper, in place. The background server already only holds the *hashed* material,
  * so we send both the current (install-pepper) and legacy material and let it locate the record
  * by either id and rewrite it atomically. Idempotent and a no-op when the record is already on
- * the install pepper or does not exist yet. Safe to call before every PIN-bearing operation.
+ * the install pepper or does not exist yet.
+ *
+ * CALL THIS ONLY FROM THE UPGRADE SCREEN. It is a PIN-verifying operation: the SW applies the
+ * persistent PIN throttle and charges a failure on a miss. Chaining it before another PIN-bearing
+ * call (login/export/import/reset) bills one typo TWICE, halving the user's real attempt budget, and
+ * it would also rotate the pepper without the confirmation the flow is built around. Unlock does not
+ * need it — dual-material resolution opens a legacy record directly.
  */
 export type MigrateOutcome = 'current' | 'migrated' | 'none' | 'failed'
 
@@ -273,18 +279,21 @@ export const pkHex = async (
 }
 
 /**
- * Reads the panel-facing security status (whether to prompt the protection upgrade and/or a
- * backup re-export). Never throws for the caller: on failure the UI just shows no prompt.
+ * Reads the panel-facing security status: whether to prompt the protection upgrade, whether a
+ * portable re-export is owed, and the badge-only tail of each after the soft prompt cap.
+ * Never throws for the caller: on failure the UI just shows no prompt.
  */
 export const getSecurityStatus = async (): Promise<{
-    needsUpgrade: boolean; needsReexport: boolean; reexportBadge: boolean;
+    needsUpgrade: boolean; upgradeBadge: boolean;
+    needsReexport: boolean; reexportBadge: boolean;
 }> => {
     try {
-        return await sendMessage<{ needsUpgrade: boolean; needsReexport: boolean; reexportBadge: boolean }>(
-            true, SealxTopic.GET_SECURITY_STATUS,
-        )
+        return await sendMessage<{
+            needsUpgrade: boolean; upgradeBadge: boolean;
+            needsReexport: boolean; reexportBadge: boolean;
+        }>(true, SealxTopic.GET_SECURITY_STATUS)
     } catch {
-        return { needsUpgrade: false, needsReexport: false, reexportBadge: false }
+        return { needsUpgrade: false, upgradeBadge: false, needsReexport: false, reexportBadge: false }
     }
 }
 

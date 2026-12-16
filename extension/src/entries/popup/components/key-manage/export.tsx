@@ -8,7 +8,7 @@ import CloseEye from '@assets/svg/close-eye.svg?react'
 import OpenEye from '@assets/svg/open-eye.svg?react'
 import { useRequestContext } from "@src/hooks/useRequestContextHook"
 import { encodeSession } from "@src/core/utils/helper"
-import { hashPin, migrateSessionKey, pkHex, recordSecurityPrompt } from "@src/core/background"
+import { hashPinLegacy, pkHex, recordSecurityPrompt } from "@src/core/background"
 // import copy from 'copy-text-to-clipboard'
 import { useErrorStore, useSuccessStore } from "@src/core/state"
 import Radio from "@src/components/radio"
@@ -32,7 +32,10 @@ declare global {
 export const KeyExport = () => {
     const navigate = useSealXNavigate()
     const location = useLocation()
-    const upgradeBanner = (location.state as { reason?: string } | null)?.reason === 'protection-upgrade'
+    const bannerReason = (location.state as { reason?: string } | null)?.reason
+    // Two entry points land here: the upgrade screen right after a successful rotation, and Home when
+    // the stored backup predates the current protection. Same action, different copy.
+    const upgradeBanner = bannerReason === 'protection-upgrade' || bannerReason === 'reexport'
     const { request, session } = useRequestContext()
     const [tpPin, setTpPin] = useState<string>('') // 临时密码 - 改为用户输入
     const [confirmPin, setConfirmPin] = useState<string>('') // 确认密码
@@ -145,8 +148,11 @@ export const KeyExport = () => {
         }
 
         try {
-            // 0. Upgrade any legacy-pepper record to the current pepper before export.
-            await migrateSessionKey(userPin)
+            // No pepper migration here on purpose. Running it before `pkHex` verified the PIN twice
+            // (once per operation), so one typo cost TWO of the ten attempts the persistent throttle
+            // allows — and it silently rotated the pepper, which the agreed flow reserves for the
+            // user-confirmed /security-upgrade screen. Dual-material unlock makes it unnecessary:
+            // pkHex resolves and decrypts a legacy record exactly as well as a current one.
             // 1. 调用pkHex获取加密的私钥
             const encryptedPk = await pkHex(
                 userPin,
@@ -174,7 +180,16 @@ export const KeyExport = () => {
             }
 
             // 3. 使用临时密码加密更新后的session
-            const encoded = await encodeSession(await hashPin(tpPin), updatedSession)
+            //
+            // The bundle key MUST be install-independent. `hashPin` mixes in the per-install pepper,
+            // which would make this backup un-openable on any other installation (reinstall, new
+            // machine, profile loss) — i.e. a pepper upgrade would silently turn the user's only
+            // backup into trash. The pepper was never part of the backup's security anyway: the
+            // recovery password is the secret, and PBKDF2+the outer cipher are what protect it.
+            // `hashPinLegacy` derives from the public constant, so it is deterministic everywhere and
+            // matches what every pre-rotation bundle was keyed with — old and new files both resolve
+            // through VERIFY_TEMP_CODE's legacy candidate.
+            const encoded = await encodeSession(hashPinLegacy(tpPin), updatedSession)
 
             if (exportMethod === 'local') {
                 // 本地导出
@@ -288,8 +303,8 @@ export const KeyExport = () => {
             role="status"
             className='mb-[1rem] rounded-[12px] border-[0.5px] border-[var(--sx-border)] bg-[var(--sx-surface)] px-[1.25rem] py-[0.875rem] text-[0.8125rem] font-[600] leading-[1.45] text-[var(--sx-text)]'
           >
-            Security upgrade finished. Export a fresh backup now — backups made before the upgrade
-            are tied to the old shared secret and may not import later.
+            Security upgrade finished. Export a fresh backup now so the file matches your key's current
+            protection, then store it offline — separate from this device.
           </div>
         )}
         <section className='key-manage-card'>

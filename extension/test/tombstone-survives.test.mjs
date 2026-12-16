@@ -21,10 +21,19 @@ test('migratePrivateKey tombstones the legacy row instead of deleting it', () =>
 });
 
 test('the record resolver ignores retired rows', () => {
+    // The policy moved into the pure, unit-tested module (utils/record-candidates.js); the state
+    // layer only adapts it to IndexedDB. Assert both halves: the rule exists, and nothing bypasses it.
+    const CANDIDATES = readFileSync(
+        new URL('../src/entries/background/utils/record-candidates.js', import.meta.url),
+        'utf8',
+    );
+    assert.match(CANDIDATES, /if \(!record \|\| record\.retired\) continue/);
     const start = STATE.indexOf('const resolvePrivateKeyRecord');
     const body = STATE.slice(start, STATE.indexOf('\n}', start));
-    assert.match(body, /current && !current\.retired/);
-    assert.match(body, /legacy && !legacy\.retired/);
+    assert.match(body, /resolvePkRecord/);
+    // No hand-rolled second copy of the lookup: a direct getItem here would skip the retired filter.
+    assert.doesNotMatch(body, /db\.getItem<PrivateKeyStoreRecord>\((?!id\))/);
+    assert.doesNotMatch(body, /recordIdFromMaterial/);
 });
 
 test('the KDF migration aborts if the row was tombstoned concurrently', () => {

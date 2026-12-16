@@ -1,5 +1,5 @@
 import { decryptPrivateKey, encryptPrivateKey, slatGenerator, PinError, DataCorruptedError, type Eip712Struct } from "sealx-core";
-import type { PrivateKey, PrivateKeyStoreRecord } from "../models";
+import type { PrivateKey, PrivateKeyStoreRecord, PepperKind } from "../models";
 import CryptoJS from "crypto-js";
 import { createWallet } from "./wallet";
 import { PEPPER_KIND_CURRENT } from "./install-pepper";
@@ -80,19 +80,30 @@ const decryptWith = (iterations: number | null) => (secret: string, ciphertext: 
 
 /**
  * Encodes and encrypts a private key using a two-layer encryption scheme for secure storage.
- * 
+ *
  * Layer 1: Encrypts the private key with keys derived from PIN + salt + nonce
  * Layer 2: Encrypts the entire record with PIN + address-specific salt
- * 
+ *
  * @param address - The wallet address associated with this private key
  * @param privateKey - The raw private key to encrypt
- * @param pin - User's PIN used for encryption
+ * @param pin - PIN *material* used for encryption (hashPin / hashPinLegacy output, never a raw PIN).
+ *   It also determines the storage id, because `id = SHA256(pin)`.
+ * @param pepperKind - Which pepper derived `pin`. MUST be the pepper that actually produced it:
+ *   this stamp is the only thing that tells an upgrade-detector whether the row still sits under the
+ *   historical public pepper. A KDF-only re-encryption of a legacy row keeps the legacy material, so
+ *   stamping the default 'install' there would hide the wallet from the protection-upgrade prompt
+ *   forever (and imply an id that the current pepper cannot reproduce).
  * @returns Encrypted storage record containing:
  *   - Double-encrypted private key
  *   - Initialization vectors
  *   - Salts for key derivation
  */
-export const encodePrivateKey = async (address: string, privateKey: string, pin: string) => {
+export const encodePrivateKey = async (
+    address: string,
+    privateKey: string,
+    pin: string,
+    pepperKind: PepperKind = PEPPER_KIND_CURRENT,
+) => {
     // First layer encryption - uses time-based nonce and random salt
     const nonce = Date.now().toString(); // Time-based nonce for uniqueness
     const salt = slatGenerator(); // Random salt for key derivation
@@ -128,7 +139,7 @@ export const encodePrivateKey = async (address: string, privateKey: string, pin:
         iv: encryptedRecord.iv,         // IV for second layer encryption
         slat: salt1,                    // Salt for second layer key derivation
         kdfVersion: KDF_VERSION_CURRENT, // Decryption reads this to pick the right KDF
-        pepperKind: PEPPER_KIND_CURRENT // Which pepper derived this record's id/material
+        pepperKind, // caller-declared: which pepper derived `pin`, and therefore this record's id
     };
     return storeRecord
 }

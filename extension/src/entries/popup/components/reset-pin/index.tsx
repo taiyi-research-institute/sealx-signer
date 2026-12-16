@@ -2,7 +2,7 @@
 import './styles.css';
 import { Password } from '../password';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { checkPin, migrateSessionKey, resetSealxPin } from '@src/core/background';
+import { checkPin, resetSealxPin } from '@src/core/background';
 import { useSealXNavigate } from '../../hooks/useSealXNavigate';
 import { useGlobalContext } from '@src/hooks/useGlobalContext';
 // import { localStorageWrapper } from 'sealx-core';
@@ -79,8 +79,8 @@ export default function ResetPin() {
     const handlePasswordChange = useCallback(async (value: string) => {
         setPassword(value);
         if (oldPasswordPass !== 1 && value.length === 6) {
-            // Upgrade any legacy-pepper record before verifying the current PIN.
-            await migrateSessionKey(value)
+            // No pre-migration here: it would verify this PIN a second time (checkPin below already
+            // counts the failure), and the pepper upgrade is user-confirmed on /security-upgrade.
             const res = await checkPin(value)
             if (res) {
                 //

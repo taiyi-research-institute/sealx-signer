@@ -1,5 +1,7 @@
 export declare const MAX_PROMPTS: number;
 export declare const TOMBSTONE_TTL_MS: number;
+export declare const UPGRADE_STATUS_PENDING: 'pending';
+export declare const UPGRADE_STATUS_DONE: 'done';
 
 export interface UpgradeInput {
     walletExists: boolean;
@@ -17,11 +19,22 @@ export interface SecurityState {
     reexportPrompts?: number;
     upgradedSinceLastBackup: boolean;
 }
+export interface SeedInput {
+    reason?: string;
+    hasPriorInfo: boolean;
+    priorVersion?: string;
+    currentVersion?: string;
+    existingStatus?: string;
+    walletExists: boolean;
+    onLegacyPepper: boolean;
+}
 
-export declare function decideUpgrade(s: UpgradeInput): { action: 'none' | 'prompt' };
+export declare function decideUpgrade(s: UpgradeInput): { action: 'none' | 'prompt' | 'badge' };
 export declare function decideReexport(s: ReexportInput): { action: 'none' | 'prompt' | 'badge' };
 export declare function securityStatus(state: SecurityState): {
     needsUpgrade: boolean;
+    upgradeBadge: boolean;
     needsReexport: boolean;
     reexportBadge: boolean;
 };
+export declare function decideUpgradeSeed(s: SeedInput): { seed: boolean; status?: string };

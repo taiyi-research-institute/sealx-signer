@@ -23,6 +23,7 @@ import {
     recordUpgradePrompt,
     resetSealxPin,
     runWithSigningCapability,
+    seedProtectionDetection,
     setSealxSessionTimeout
 } from "./state";
 import { ensureInstallPepper } from "./utils/install-pepper";
@@ -141,9 +142,14 @@ chrome.storage.session?.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' })?.c
  * Handles extension installation and startup.
  *
  * Provisions the per-install pepper BEFORE any record can be written, so a crash cannot strand a
- * record under an unpersisted pepper. On `update`, if a wallet already exists we leave its
- * pepperUpgrade bookkeeping for the panel to read (getSecurityStatus derives 'needs upgrade' from
- * the live record's pepperKind), so nothing here needs to mutate records without a PIN.
+ * record under an unpersisted pepper.
+ *
+ * On an update over an existing wallet, `seedProtectionDetection` writes the `pepperUpgrade` marker
+ * (status/detectedAt/fromVersion) — it reads base-info first, before the version is rewritten. It
+ * mutates no key material: the rotation itself requires the raw PIN and therefore happens on the
+ * panel's /security-upgrade screen. Fresh installs need no marker (their records are born on the
+ * install pepper) and `getSecurityStatus` independently re-derives "needs upgrade" from the live
+ * record's `pepperKind`, so a missed marker degrades to a missing prompt, never a wrong one.
  */
 chrome.runtime.onInstalled.addListener(async (details) => {
     try {
@@ -156,7 +162,13 @@ chrome.runtime.onInstalled.addListener(async (details) => {
     if (!ok) {
         console.error('Failed to initialize SealX database')
     } else {
+        // Read base-info BEFORE initializeSealxInfo() rewrites `version`: the stored version is the
+        // only evidence that this build replaced an older one, i.e. that any wallet already on disk
+        // predates the per-install pepper. Seeding the marker is detection only — rotating the pepper
+        // needs the raw PIN, so it stays a user-confirmed panel action.
+        const priorInfo = await getSealxInfo()
         await initializeSealxInfo()
+        await seedProtectionDetection({ reason: details.reason, priorInfo })
     }
     revokeAllSessionSecrets()
     sessionStore.getState().clearAllSession()
@@ -624,7 +636,8 @@ messager.on(SealxTopic.IMPORT_KEY, async (request: SealxRequest<{
     }
 
     const { privateKey } = await decodeBundleWithMaterials(
-        [request.payload.tpPin, request.payload.tpPinLegacy],
+        // Same order as VERIFY_TEMP_CODE: install-independent (legacy-pepper) material first.
+        [request.payload.tpPinLegacy, request.payload.tpPin],
         request.payload.ecSession,
     )
     if (privateKey) {
@@ -681,7 +694,12 @@ messager.on(SealxTopic.VERIFY_TEMP_CODE, async (request: SealxRequest<{
     // miss costs ~1.9M PBKDF2 rounds. `locked` throws before we spend the work.
     await assertBundleNotLocked()
     const { privateKey } = await decodeBundleWithMaterials(
-        [request.payload.tpPin, request.payload.tpPinLegacy],
+        // Legacy (public-pepper) material FIRST: it is install-independent, so it is what current
+        // exports are keyed with and what a bundle from any other machine can resolve to. The
+        // install-pepper candidate stays second only for bundles written by the short-lived builds
+        // that keyed exports with the per-install pepper. Ordering costs nothing here: the bundle
+        // throttle counts ONE failure per request, not per material.
+        [request.payload.tpPinLegacy, request.payload.tpPin],
         request.payload.ecSession,
     )
     if (privateKey) {

@@ -79,12 +79,20 @@ test('the state layer resolves by material candidates, never re-peppers the curr
     /hashPinLegacy\(pin\)/,
     'deriving the legacy id from the current material can never match a stored record',
   );
-  // Dual-material resolver: install material first, legacy material only on a miss, and it returns
-  // the MATCHED material so the caller decrypts with the pepper that actually wrote the record.
+  // The candidate policy now lives in the pure module (unit-tested in record-candidates.test.mjs);
+  // the storage layer must delegate to it rather than keep a second copy of the lookup.
+  const policy = readFileSync(
+    new URL('../src/entries/background/utils/record-candidates.js', import.meta.url),
+    'utf8',
+  );
+  // Install material first, legacy only on a miss, and the MATCHED material is returned so the caller
+  // decrypts with the pepper that actually wrote the record.
+  assert.match(policy, /push\(currentMaterial, PEPPER_KIND_CURRENT\)[\s\S]*push\(legacyMaterial, PEPPER_KIND_LEGACY\)/);
+  assert.match(policy, /return \{ record, material: c\.material, kind: c\.kind \}/);
   assert.match(src, /const resolvePrivateKeyRecord = async \(/);
-  assert.match(src, /if \(legacyMaterial\) \{/);
-  assert.match(src, /return \{ record: legacy, material: legacyMaterial \}/);
-  assert.match(src, /const \{ record: result, material: matchedMaterial \} = resolved/);
+  assert.match(src, /resolvePkRecord<PrivateKeyStoreRecord>\(/);
+  assert.match(src, /kind: matchedKind \} = resolved/);
+  // The migration still addresses records by material-derived id on both sides.
   assert.match(src, /recordIdFromMaterial\(pin\)/);
   assert.match(src, /recordIdFromMaterial\(oldPin\)/);
 });

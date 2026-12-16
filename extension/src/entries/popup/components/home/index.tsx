@@ -15,20 +15,28 @@ const Home: React.FC = () => {
   const { isActionPopup, isSidePanel, isLoading: isPopupTypeLoading } = usePopupType();
   const session = useSessionStore.use.session();
 
-  // Advisory security-upgrade trigger (P1-9). Only runs for an already-unlocked, initialized
-  // wallet. `needsUpgrade` is capped in the SW (badge after MAX_PROMPTS), and navigation goes to
-  // the dedicated screen — never a blocking overlay — so declining (or a status failure) leaves
-  // the wallet fully usable. Sign/bind-initiated logins route elsewhere, so they are never
-  // interrupted by this.
+  // Advisory security prompts (P1-9/P1-8). Only runs for an already-unlocked, initialized wallet.
+  // Both are capped in the SW (badge after MAX_PROMPTS) and navigate to a normal route — never a
+  // blocking overlay — so declining (or a status failure) leaves the wallet fully usable.
+  // Sign/bind-initiated logins route elsewhere, so they are never interrupted by this.
+  // Order matters: while the key still sits on the legacy pepper, re-exporting buys nothing, so the
+  // upgrade prompt goes first and the re-export prompt only takes over once it is resolved.
   useEffect(() => {
     if (!address || !session) return;
     let cancelled = false;
     (async () => {
       try {
         const status = await getSecurityStatus();
-        if (cancelled || !status.needsUpgrade) return;
-        await recordSecurityPrompt('upgrade');
-        if (!cancelled) navigate('/security-upgrade');
+        if (cancelled) return;
+        if (status.needsUpgrade) {
+          await recordSecurityPrompt('upgrade');
+          if (!cancelled) navigate('/security-upgrade');
+          return;
+        }
+        if (status.needsReexport) {
+          await recordSecurityPrompt('reexport');
+          if (!cancelled) navigate('/key-export', { state: { reason: 'reexport' } });
+        }
       } catch {
         /* status is advisory; never block Home */
       }

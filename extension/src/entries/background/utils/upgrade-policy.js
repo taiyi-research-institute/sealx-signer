@@ -6,17 +6,21 @@ export const MAX_PROMPTS = 3
 /** Tombstones older than this may be pruned by a future cleanup; they never gate a prompt. */
 export const TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000
 
+export const UPGRADE_STATUS_PENDING = 'pending'
+export const UPGRADE_STATUS_DONE = 'done'
+
 /**
  * Should the panel prompt the user to run the pepper protection upgrade?
  * @param {object} s
  * @param {boolean} s.walletExists        a private-key record exists (else nothing to upgrade)
  * @param {boolean} s.onLegacyPepper       the live record is still under the public-legacy pepper
  * @param {number}  s.prompts              prompt attempts already shown for this state
- * @returns {{action:'none'|'prompt'}}
+ * @returns {{action:'none'|'prompt'|'badge'}} `badge` after the soft cap: the interrupt stops, the
+ *   Key Management entry point stays (otherwise the promise of a badge-only tail is unreachable).
  */
 export function decideUpgrade(s) {
     if (!s?.walletExists || !s?.onLegacyPepper) return { action: 'none' }
-    if ((s.prompts ?? 0) >= MAX_PROMPTS) return { action: 'none' } // soft cap → badge only, never blocks
+    if ((s.prompts ?? 0) >= MAX_PROMPTS) return { action: 'badge' } // soft cap, never blocks signing
     return { action: 'prompt' }
 }
 
@@ -51,7 +55,41 @@ export function securityStatus(state) {
     })
     return {
         needsUpgrade: upgrade.action === 'prompt',
+        upgradeBadge: upgrade.action === 'badge',
         needsReexport: reexport.action === 'prompt',
         reexportBadge: reexport.action === 'badge',
     }
+}
+
+/**
+ * Should base-info gain `pepperUpgrade` bookkeeping during onInstalled?
+ *
+ * The pepper rotation cannot be executed at install time (it needs the raw PIN, which the SW never
+ * sees), so install/update only *marks* the installation and the panel offers the upgrade on the next
+ * unlock. Conditions, in words: this is an upgrade over an installation that already has a wallet,
+ * that wallet still sits on the legacy pepper, and nothing has tracked it yet.
+ *
+ * The `existingStatus` guard is what keeps this honest across releases: re-seeding would reset
+ * `upgradePrompts` on every update and re-nag users who already declined, and would flip a user who
+ * already upgraded back to 'pending'.
+ *
+ * @param {object} s
+ * @param {string}  [s.reason]            chrome.runtime.onInstalled details.reason
+ * @param {boolean} s.hasPriorInfo         base-info existed before this install (=> not a fresh flash)
+ * @param {string}  [s.priorVersion]       version stored by the previous build
+ * @param {string}  [s.currentVersion]     manifest version of this build
+ * @param {string}  [s.existingStatus]     pepperUpgrade.status, if already tracked
+ * @param {boolean} s.walletExists
+ * @param {boolean} s.onLegacyPepper
+ * @returns {{seed:boolean, status?: string}}
+ */
+export function decideUpgradeSeed(s) {
+    if (!s?.hasPriorInfo) return { seed: false }                  // brand-new install: born current
+    if (!s?.walletExists || !s?.onLegacyPepper) return { seed: false }
+    if (s.existingStatus) return { seed: false }                   // tracked already — keep counters
+    const isUpdate = s.reason === 'update'
+        || (typeof s.priorVersion === 'string' && s.priorVersion !== ''
+            && s.priorVersion !== s.currentVersion)
+    if (!isUpdate) return { seed: false }
+    return { seed: true, status: UPGRADE_STATUS_PENDING }
 }

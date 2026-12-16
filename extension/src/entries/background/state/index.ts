@@ -27,7 +27,14 @@ interface PinThrottleState {
 }
 import { decodeEncryptedPrivateKey, encodePrivateKey, strToHex, KDF_VERSION_CURRENT } from "../utils/crypto";
 import { PEPPER_KIND_CURRENT } from "../utils/install-pepper";
-import { securityStatus } from "../utils/upgrade-policy";
+import { resolvePkRecord, liveRowsOnLegacyPepper } from "../utils/record-candidates";
+import type { PepperKind } from "../models";
+import {
+    securityStatus,
+    decideUpgradeSeed,
+    UPGRADE_STATUS_PENDING,
+    UPGRADE_STATUS_DONE,
+} from "../utils/upgrade-policy";
 import { recordIdFromMaterial } from "../utils/record-identity";
 import { clampSessionTimeout } from "../utils/request-policy";
 import CryptoJS from "crypto-js";
@@ -478,7 +485,7 @@ export const getPrivateKey = async (pin: string, legacyMaterial?: string): Promi
         await recordPinFailure()
         return null;
     }
-    const { record: result, material: matchedMaterial } = resolved;
+    const { record: result, material: matchedMaterial, kind: matchedKind } = resolved;
 
     // Verify required fields exist
     if (!result.encrypted || !result.iv || !result.slat) {
@@ -491,9 +498,11 @@ export const getPrivateKey = async (pin: string, legacyMaterial?: string): Promi
         const pk = await decodeEncryptedPrivateKey(result, matchedMaterial, result.address)
         await recordPinSuccess()
         // Transparent security upgrade: re-encrypt legacy records to the current
-        // KDF on successful unlock, using the SAME matched material so the record id is unchanged.
+        // KDF on successful unlock, using the SAME matched material so the record id is unchanged,
+        // and the SAME pepper kind so the row keeps honestly reporting which pepper protects it
+        // (a legacy row that only got a KDF bump is still a legacy-pepper row).
         // Best-effort — never let migration break unlock.
-        void migratePrivateKeyRecord(result, matchedMaterial, pk)
+        void migratePrivateKeyRecord(result, matchedMaterial, pk, matchedKind)
         return pk
     } catch (walletError) {
         // Data corruption is NOT a PIN failure — don't count against rate limiting
@@ -518,12 +527,27 @@ export const getPrivateKey = async (pin: string, legacyMaterial?: string): Promi
  *    reader never sees a half-written value.
  *  - The new record is verified to decrypt BEFORE it is persisted, so a failed
  *    re-encryption can never overwrite a working record.
+ *  - `pepperKind` is carried over from the material that matched, so a legacy-pepper record that
+ *    only gets a KDF bump still reports itself as legacy and keeps its upgrade prompt. Hardcoding
+ *    'install' here would silently cancel the protection upgrade for every legacy user.
  *  - Any error is swallowed: migration is best-effort and must not break unlock.
  */
-const migratePrivateKeyRecord = async (record: PrivateKeyStoreRecord, pin: string, decryptedPk: string) => {
+const migratePrivateKeyRecord = async (
+    record: PrivateKeyStoreRecord,
+    pin: string,
+    decryptedPk: string,
+    pepperKind: PepperKind,
+) => {
     try {
         if ((record.kdfVersion ?? 1) >= KDF_VERSION_CURRENT) return
-        const upgraded = await encodePrivateKey(record.address, decryptedPk, pin)
+        const upgraded = await encodePrivateKey(record.address, decryptedPk, pin, pepperKind)
+        // This path only changes the KDF work factor, never the pepper, so the id MUST be identical.
+        // If it is not, the caller handed us the wrong material and writing `upgraded` would move the
+        // wallet under an id the user's PIN can no longer address — an unrecoverable lockout.
+        if (upgraded.id !== record.id) {
+            console.warn('[kdf-migration] id changed; refusing to replace the record', record.address)
+            return
+        }
         // Non-negotiable: the replacement must round-trip before we store it.
         const verify = await decodeEncryptedPrivateKey(upgraded, pin, upgraded.address)
         if (verify !== decryptedPk) {
@@ -569,39 +593,25 @@ export const getAddressByPin = async (pin: string, legacyMaterial?: string) => {
 }
 
 /**
- * Resolve a stored private-key record by trying the install-pepper material first and, if that
- * misses, the legacy public-pepper material. Returns the record AND the material that matched —
- * the caller MUST decrypt with that material (the record was written under it), not blindly
- * with `pin`.
+ * Storage adapter for the dual-material unlock. The policy itself (ordering, id dedup, retired-row
+ * skip) lives in the pure module utils/record-candidates.js so it can be unit-tested without a DB.
+ * Returns the record AND the material/kind that matched — the caller MUST decrypt with that material
+ * (the record was written under it) and stamp rewrites with that kind, not blindly use `pin`.
  * @param {string} pin - install-pepper material (hashPin)
  * @param {string} [legacyMaterial] - legacy public-pepper material (hashPinLegacy)
- * @returns {Promise<{ record: PrivateKeyStoreRecord, material: string } | null>}
+ * @returns {Promise<{ record: PrivateKeyStoreRecord, material: string, kind: PepperKind } | null>}
  */
 const resolvePrivateKeyRecord = async (
     pin: string,
     legacyMaterial?: string,
-): Promise<{ record: PrivateKeyStoreRecord; material: string } | null> => {
+): Promise<{ record: PrivateKeyStoreRecord; material: string; kind: PepperKind } | null> => {
     const db = privateKeyTable()
     try {
-        if (!pin) {
-            throw new Error('Invalid parameters');
-        }
-        const id = recordIdFromMaterial(pin)
-        const current = await db.getItem<PrivateKeyStoreRecord>(id)
-        // A retired row must never resolve for unlock/sign — otherwise a once-correct PIN could
-        // revive a wallet the user deliberately superseded during the pepper upgrade.
-        if (current && !current.retired) return { record: current, material: pin }
-        // Pre-install-pepper lookup: a legacy record's id is SHA256(hashPinLegacy(userPin)),
-        // which CANNOT be recomputed from `pin` (the hash is one-way). No version gate is needed
-        // now: the current pepper is per-install random, so it always differs from the legacy one.
-        if (legacyMaterial) {
-            const legacyId = recordIdFromMaterial(legacyMaterial)
-            if (legacyId && legacyId !== id) {
-                const legacy = await db.getItem<PrivateKeyStoreRecord>(legacyId)
-                if (legacy && !legacy.retired) return { record: legacy, material: legacyMaterial }
-            }
-        }
-        return null
+        return await resolvePkRecord<PrivateKeyStoreRecord>(
+            pin,
+            legacyMaterial,
+            (id) => db.getItem<PrivateKeyStoreRecord>(id),
+        )
     } finally {
         db.close()
     }
@@ -656,13 +666,22 @@ export const migratePrivateKey = async (pin: string, oldPin: string): Promise<Mi
 
     const db = privateKeyTable()
     try {
-        // Already on the current pepper (or a brand-new install): nothing to do.
+        // Already on the current pepper (or a brand-new install): nothing to do. A RETIRED row under
+        // the target id is not "current" — fall through so the legacy row can still be migrated and
+        // the target row rewritten live.
         const current = await db.getItem<PrivateKeyStoreRecord>(newId)
-        if (current) return 'current'
+        if (current && !current.retired) {
+            // Already protected by the install pepper — reconcile the bookkeeping rather than leaving
+            // a stale 'pending' flag (reachable when the record moved to the install pepper through
+            // a PIN reset or an import instead of this screen) and owe a portable backup.
+            await markPepperVersion()
+            await markProtectionUpgraded()
+            return 'current'
+        }
         if (newId === legacyId) return 'none'
 
         const legacy = await db.getItem<PrivateKeyStoreRecord>(legacyId)
-        if (!legacy) return 'none' // no record under either id yet
+        if (!legacy || legacy.retired) return 'none' // no live record under either id
 
         // Decrypt with the LEGACY material (the record was written under it). A failure here is a
         // wrong PIN, so it is counted — exactly once per call, never per candidate.
@@ -675,9 +694,10 @@ export const migratePrivateKey = async (pin: string, oldPin: string): Promise<Mi
         }
         await recordPinSuccess()
 
-        // Re-encrypt under the CURRENT pepper/KDF (encodePrivateKey stamps the new
-        // pepperVersion) → new id derived from the current material.
-        const upgraded = await encodePrivateKey(legacy.address, pk, pin)
+        // Re-encrypt under the CURRENT pepper/KDF → new id derived from the current material. The
+        // kind is stated explicitly (not left to the default) because this is the one call site that
+        // changes which pepper protects the record.
+        const upgraded = await encodePrivateKey(legacy.address, pk, pin, PEPPER_KIND_CURRENT)
         if (upgraded.id !== newId) {
             console.warn('[pepper-migration] unexpected new id; aborting', legacy.address)
             return 'failed'
@@ -805,8 +825,8 @@ const walletOnLegacyPepper = async (): Promise<{ exists: boolean; onLegacy: bool
         const live = rows.filter(r => r && !r.retired)
         if (live.length === 0) return { exists: false, onLegacy: false }
         // Any live row not stamped 'install' is treated as legacy (undefined = pre-stamp = legacy).
-        const onLegacy = live.some(r => r.pepperKind !== PEPPER_KIND_CURRENT)
-        return { exists: true, onLegacy }
+        // The predicate itself is pure + unit-tested (utils/record-candidates.js).
+        return { exists: true, onLegacy: liveRowsOnLegacyPepper(live) }
     } catch (error) {
         console.error('Failed to read wallet pepper kind:', error)
         return { exists: false, onLegacy: false }
@@ -828,7 +848,7 @@ export const getSecurityStatus = async (): Promise<{
         const { exists, onLegacy } = await walletOnLegacyPepper()
         const pu = info?.pepperUpgrade
         const upgradedSinceLastBackup =
-            (pu?.status === 'done') &&
+            (pu?.status === UPGRADE_STATUS_DONE) &&
             (pu.lastBackupAt ?? 0) < (pu.at ?? 0)
         return securityStatus({
             walletExists: exists,
@@ -865,6 +885,50 @@ export const markProtectionUpgraded = async () => {
 /** Mark that a fresh backup was taken (clears the re-export obligation). */
 export const markBackupTaken = async () => {
     await updatePepperUpgrade({ lastBackupAt: Date.now(), reexportPrompts: 0 })
+}
+
+/**
+ * Mark an existing installation as pre-rotation, once, at update time.
+ *
+ * The rotation itself cannot run here: it needs the raw PIN (the pepper lives inside
+ * `SHA256(pin + pepper)`), and the SW never sees one. So onInstalled only *detects and flags*, and
+ * the panel offers the upgrade on the next unlock (/security-upgrade).
+ *
+ * `priorInfo` must be the base-info read BEFORE `initializeSealxInfo()` overwrote `version` — that
+ * stored version is what proves this build replaced an older one. Existing bookkeeping is never
+ * re-seeded, so releasing more often cannot reset a user's prompt counters or undo an upgrade they
+ * already completed.
+ *
+ * @returns true when the marker was written (also true-ish for logging/telemetry in tests)
+ */
+export const seedProtectionDetection = async (opts: {
+    reason?: string
+    priorInfo: SealxBaseInfo | null
+}): Promise<boolean> => {
+    try {
+        const { exists, onLegacy } = await walletOnLegacyPepper()
+        const decision = decideUpgradeSeed({
+            reason: opts.reason,
+            hasPriorInfo: !!opts.priorInfo,
+            priorVersion: opts.priorInfo?.version,
+            currentVersion: chrome.runtime.getManifest().version,
+            existingStatus: opts.priorInfo?.pepperUpgrade?.status,
+            walletExists: exists,
+            onLegacyPepper: onLegacy,
+        })
+        if (!decision.seed) return false
+        await updatePepperUpgrade({
+            status: UPGRADE_STATUS_PENDING,
+            detectedAt: Date.now(),
+            fromVersion: opts.priorInfo?.version ?? '',
+        })
+        console.log('[pepper-upgrade] marked this installation as pre-rotation; the panel will offer it')
+        return true
+    } catch (error) {
+        // Detection is advisory: if it fails, the per-record pepperKind still drives the prompt.
+        console.error('Failed to seed protection detection:', error)
+        return false
+    }
 }
 
 /**
