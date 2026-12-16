@@ -77,6 +77,10 @@ jspm_packages/
 # Optional REPL history
 .node_repl_history
 
+# Chrome Web Store OAuth setup helper output (contains credentials — never commit)
+scripts/.cws-credentials.env
+scripts/.playwright-profile/
+
 # Editor local history + stray backups (never commit; see scripts/security gates)
 .history/
 *.backup.ts

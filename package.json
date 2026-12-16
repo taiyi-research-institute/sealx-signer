@@ -16,6 +16,11 @@
     "scripts": {
         "test": "test",
         "prepare": "bash scripts/security/install-hooks.sh",
+        "changeset": "changeset",
+        "version-packages": "changeset version && pnpm install --lockfile-only",
+        "ci:publish": "pnpm publish -r --access public --no-git-checks --provenance && changeset tag",
+        "release:extension": "node scripts/release-extension.mjs",
+        "setup:cws-oauth": "node scripts/setup-cws-oauth.mjs",
         "security:secrets": "bash scripts/security/audit-secrets.sh",
         "security:deps": "bash scripts/security/audit-deps.sh",
         "security:osv": "bash scripts/security/audit-osv.sh",
@@ -23,6 +28,7 @@
         "security:all": "npm run security:secrets && npm run security:deps && npm run security:osv && npm run security:code"
     },
     "devDependencies": {
+        "@changesets/cli": "^2.31.1",
         "@rollup/plugin-commonjs": "^28.0.9",
         "@rollup/plugin-node-resolve": "^16.0.3",
         "@rollup/plugin-typescript": "^12.3.0",

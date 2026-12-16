@@ -1,0 +1,135 @@
+name: Release Extension
+
+# Publish the Chrome extension to the Chrome Web Store.
+#
+# Trigger: pushing an `extension-v<version>` tag (what `pnpm run release:extension`
+# does) or a manual dispatch. The workflow always builds the tagged commit (never a branch
+# HEAD), and the build writes extension/package.json's version into manifest.json, so the
+# asserts below keep tag == source == built manifest before anything reaches the store.
+on:
+  push:
+    tags:
+      - 'extension-v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish-extension:
+    name: Build & publish extension
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # fetch-depth: 0 so tags exist locally. actions/checkout does NOT fetch tags by default
+      # (fetch-tags: false), so without this a manual dispatch cannot resolve extension-v* at all.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release tag + version
+        id: rel
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/extension-v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="$(git tag -l 'extension-v*' --sort=-v:refname | head -1)"
+          fi
+          [[ -n "$TAG" ]] || { echo "No extension-v* tag to release (use 'pnpm run release:extension')." >&2; exit 1; }
+          VERSION="${TAG#extension-v}"
+          COMMIT="$(git rev-list -n 1 "$TAG")"
+          [[ -n "$COMMIT" ]] || { echo "✖ ${TAG} does not resolve to a commit." >&2; exit 1; }
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+          echo "Releasing: $TAG (version $VERSION, commit ${COMMIT:0:7})"
+
+      # Build EXACTLY the tagged commit. Without this pin a workflow_dispatch builds the branch
+      # HEAD while labelling the artifact with the newest tag's version, and the version asserts
+      # below only compare versions (not commits) — so unreviewed code could be uploaded to the
+      # store under an already-published version number.
+      - name: Check out the release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.rel.outputs.tag }}
+          fetch-depth: 0
+
+      - name: Assert the checked-out tree is the tagged commit
+        run: |
+          HEAD_SHA="$(git rev-parse HEAD)"
+          TAG_SHA="$(git rev-list -n 1 '${{ steps.rel.outputs.tag }}')"
+          if [ "$HEAD_SHA" != "$TAG_SHA" ]; then
+            echo "✖ checked-out HEAD ($HEAD_SHA) is not ${{ steps.rel.outputs.tag }} ($TAG_SHA)." >&2
+            exit 1
+          fi
+          echo "Release source: ${{ steps.rel.outputs.tag }} @ ${HEAD_SHA:0:7}"
+
+      - name: Ensure the tag's version matches extension/package.json
+        run: |
+          PKG_VERSION="$(node -p "require('./extension/package.json').version")"
+          echo "tag version: ${{ steps.rel.outputs.version }} | package.json: $PKG_VERSION"
+          if [[ "$PKG_VERSION" != "${{ steps.rel.outputs.version }}" ]]; then
+            echo "✖ Version mismatch: tag ${{ steps.rel.outputs.tag }} != extension/package.json ($PKG_VERSION). Re-tag from the bumped commit." >&2
+            exit 1
+          fi
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '10'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        working-directory: extension
+        run: pnpm install --frozen-lockfile
+
+      - name: Build extension
+        working-directory: extension
+        # Hardened build: requires the VITE_SEALX_KEY secret so the LEGACY_* fallback
+        # baked into source is never shipped in production. Set the repository
+        # variable VITE_SEALX_KEY_VERSION=2 (with VITE_SEALX_KEY = the NEW pepper) to
+        # activate the pepper rotation; records under the old pepper auto-migrate.
+        env:
+          SEALX_REQUIRE_SECRETS: '1'
+          VITE_SEALX_KEY: ${{ secrets.VITE_SEALX_KEY }}
+          # Optional: supply the historical pepper from a secret to keep the literal
+          # out of the bundle. If unset, the code's public fallback is used (still safe).
+          VITE_LEGACY_SEALX_KEY: ${{ secrets.VITE_LEGACY_SEALX_KEY }}
+          VITE_SEALX_KEY_VERSION: ${{ vars.VITE_SEALX_KEY_VERSION }}
+        run: pnpm run build
+
+      - name: Verify built manifest version
+        working-directory: extension
+        run: |
+          BUILT="$(node -p "require('./dist_chrome/manifest.json').version")"
+          echo "built manifest version: $BUILT"
+          [[ "$BUILT" == "${{ steps.rel.outputs.version }}" ]] || { echo "✖ built manifest version ($BUILT) != tag version." >&2; exit 1; }
+
+      - name: Zip extension
+        working-directory: extension
+        run: |
+          cd dist_chrome
+          zip -r ../sealx-v${{ steps.rel.outputs.version }}.zip ./*
+
+      - name: Upload to Chrome Web Store
+        working-directory: extension
+        run: |
+          npx chrome-webstore-upload-cli upload \
+            --source sealx-v${{ steps.rel.outputs.version }}.zip \
+            --extension-id ${{ secrets.CHROME_EXTENSION_ID }} \
+            --client-id ${{ secrets.CHROME_CLIENT_ID }} \
+            --client-secret ${{ secrets.CHROME_CLIENT_SECRET }} \
+            --refresh-token ${{ secrets.CHROME_REFRESH_TOKEN }}
+
+      - name: Submit for review / publish
+        working-directory: extension
+        run: |
+          npx chrome-webstore-upload-cli publish \
+            --extension-id ${{ secrets.CHROME_EXTENSION_ID }} \
+            --client-id ${{ secrets.CHROME_CLIENT_ID }} \
+            --client-secret ${{ secrets.CHROME_CLIENT_SECRET }} \
+            --refresh-token ${{ secrets.CHROME_REFRESH_TOKEN }}
