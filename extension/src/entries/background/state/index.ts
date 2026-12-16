@@ -26,7 +26,7 @@ interface PinThrottleState {
     lockCount: number
 }
 import { decodeEncryptedPrivateKey, encodePrivateKey, strToHex, KDF_VERSION_CURRENT } from "../utils/crypto";
-import { SEALX_KEY_VERSION } from "@src/core/background";
+import { PEPPER_KIND_CURRENT } from "../utils/install-pepper";
 import { recordIdFromMaterial } from "../utils/record-identity";
 import { clampSessionTimeout } from "../utils/request-policy";
 import CryptoJS from "crypto-js";
@@ -52,6 +52,23 @@ function withDbLock<T>(fn: () => Promise<T>): Promise<T> {
 // --- End DB mutex ---
 
 const privateKeyTable = () => dbStorageWrapper('sealx', 'sealx-pk');
+
+/**
+ * Replace the live private-key record, keeping the target row and any tombstones, deleting every
+ * OTHER live row. This is the safe stand-in for the old `db.clear()` (which wiped the whole store
+ * and, with the pepper upgrade, would have destroyed the retired row that makes rollback possible).
+ * Must be called inside withDbLock with an open wrapper.
+ * @param db open wrapper for the sealx-pk store
+ * @param keepId id of the row to preserve (the new/current record)
+ */
+const clearRetainingRetired = async (db: ReturnType<typeof privateKeyTable>, keepId: string) => {
+    const rows = await db.getAll<PrivateKeyStoreRecord>()
+    for (const row of rows) {
+        if (!row || row.id === keepId) continue
+        if (row.retired) continue        // preserve tombstones for rollback/audit
+        await db.removeItem(row.id)
+    }
+}
 const memoryKeyrings = new Map<string, string>()
 const DEFAULT_MAX_SIGN_COUNT = 10
 
@@ -412,14 +429,21 @@ export const initializeSealx = async (pin: string, privateKey: string = ''): Pro
  * - Private key cannot be retrieved
  * - Re-encryption fails
  */
-export const resetSealxPin = async (address: string, oldPin: string, pin: string) => {
+export const resetSealxPin = async (address: string, oldPin: string, pin: string, legacyOldMaterial?: string) => {
     const db = privateKeyTable()
     try {
-        const privateKey = await getPrivateKey(oldPin)
+        // The old record may live under either pepper id; resolve with both materials, then delete
+        // BOTH candidate ids (targeted, not db.clear(), which would destroy unrelated rows).
+        const privateKey = await getPrivateKey(oldPin, legacyOldMaterial)
         if (privateKey) {
             const storeRecord = await encodePrivateKey(address, privateKey, pin)
+            const oldId = recordIdFromMaterial(oldPin)
+            const legacyOldId = legacyOldMaterial ? recordIdFromMaterial(legacyOldMaterial) : ''
             await withDbLock(async () => {
-                await db.clear()
+                if (oldId && oldId !== storeRecord.id) await db.removeItem(oldId)
+                if (legacyOldId && legacyOldId !== storeRecord.id && legacyOldId !== oldId) {
+                    await db.removeItem(legacyOldId)
+                }
                 await db.setItem(storeRecord.id, storeRecord);
             })
             clearAllSessionRuntimeState()
@@ -437,7 +461,7 @@ export const resetSealxPin = async (address: string, oldPin: string, pin: string
  * @returns Promise resolving to decrypted private key or null if not found
  * @throws Error if decryption fails or data is invalid
  */
-export const getPrivateKey = async (pin: string): Promise<string | null> => {
+export const getPrivateKey = async (pin: string, legacyMaterial?: string): Promise<string | null> => {
     await assertPinNotLocked()
 
     // Validate inputs
@@ -445,24 +469,30 @@ export const getPrivateKey = async (pin: string): Promise<string | null> => {
         throw new Error('Invalid parameters');
     }
 
-    const result = await getSealxPkRecord(pin);
-    if (!result) {
+    // Dual-material lookup: `pin` is the install-pepper material; if the record predates the
+    // per-install pepper it lives under the legacy public-pepper id, so `legacyMaterial` lets us
+    // find it. A miss counts ONE PIN failure regardless of how many candidate ids were tried.
+    const resolved = await resolvePrivateKeyRecord(pin, legacyMaterial);
+    if (!resolved) {
         await recordPinFailure()
         return null;
     }
+    const { record: result, material: matchedMaterial } = resolved;
 
     // Verify required fields exist
     if (!result.encrypted || !result.iv || !result.slat) {
         throw new Error('Invalid stored key data');
     }
 
-    // Additional validation - check if private key is valid
+    // Additional validation - check if private key is valid. Decrypt with the material that
+    // actually matched (a legacy record was written under the legacy pepper).
     try {
-        const pk = await decodeEncryptedPrivateKey(result, pin, result.address)
+        const pk = await decodeEncryptedPrivateKey(result, matchedMaterial, result.address)
         await recordPinSuccess()
         // Transparent security upgrade: re-encrypt legacy records to the current
-        // KDF on successful unlock. Best-effort — never let migration break unlock.
-        void migratePrivateKeyRecord(result, pin, pk)
+        // KDF on successful unlock, using the SAME matched material so the record id is unchanged.
+        // Best-effort — never let migration break unlock.
+        void migratePrivateKeyRecord(result, matchedMaterial, pk)
         return pk
     } catch (walletError) {
         // Data corruption is NOT a PIN failure — don't count against rate limiting
@@ -502,7 +532,15 @@ const migratePrivateKeyRecord = async (record: PrivateKeyStoreRecord, pin: strin
         await withDbLock(async () => {
             const db = privateKeyTable()
             try {
-                await db.clear()
+                // Re-read under the lock: a concurrent pepper upgrade may have already tombstoned
+                // this row (risk the fire-and-forget `void migratePrivateKeyRecord` can otherwise
+                // resurrect by writing back a live copy under the retired id). Abort if so.
+                const current = await db.getItem<PrivateKeyStoreRecord>(record.id)
+                if (!current || current.retired) {
+                    return
+                }
+                // Replace the live row; keep the target and any other tombstones, drop other live rows.
+                await clearRetainingRetired(db, record.id)
                 await db.setItem(record.id, upgraded)
             } finally {
                 db.close()
@@ -519,14 +557,53 @@ const migratePrivateKeyRecord = async (record: PrivateKeyStoreRecord, pin: strin
  * @param pin - User's PIN for decryption
  * @returns Promise resolving to the wallet address or empty string if not found
  */
-export const getAddressByPin = async (pin: string) => {
+export const getAddressByPin = async (pin: string, legacyMaterial?: string) => {
     await assertPinNotLocked()
 
-    const result = await getSealxPkRecord(pin)
-    if (!result) {
+    const resolved = await resolvePrivateKeyRecord(pin, legacyMaterial)
+    if (!resolved) {
         await recordPinFailure()
     }
-    return result?.address ?? ''
+    return resolved?.record.address ?? ''
+}
+
+/**
+ * Resolve a stored private-key record by trying the install-pepper material first and, if that
+ * misses, the legacy public-pepper material. Returns the record AND the material that matched —
+ * the caller MUST decrypt with that material (the record was written under it), not blindly
+ * with `pin`.
+ * @param {string} pin - install-pepper material (hashPin)
+ * @param {string} [legacyMaterial] - legacy public-pepper material (hashPinLegacy)
+ * @returns {Promise<{ record: PrivateKeyStoreRecord, material: string } | null>}
+ */
+const resolvePrivateKeyRecord = async (
+    pin: string,
+    legacyMaterial?: string,
+): Promise<{ record: PrivateKeyStoreRecord; material: string } | null> => {
+    const db = privateKeyTable()
+    try {
+        if (!pin) {
+            throw new Error('Invalid parameters');
+        }
+        const id = recordIdFromMaterial(pin)
+        const current = await db.getItem<PrivateKeyStoreRecord>(id)
+        // A retired row must never resolve for unlock/sign — otherwise a once-correct PIN could
+        // revive a wallet the user deliberately superseded during the pepper upgrade.
+        if (current && !current.retired) return { record: current, material: pin }
+        // Pre-install-pepper lookup: a legacy record's id is SHA256(hashPinLegacy(userPin)),
+        // which CANNOT be recomputed from `pin` (the hash is one-way). No version gate is needed
+        // now: the current pepper is per-install random, so it always differs from the legacy one.
+        if (legacyMaterial) {
+            const legacyId = recordIdFromMaterial(legacyMaterial)
+            if (legacyId && legacyId !== id) {
+                const legacy = await db.getItem<PrivateKeyStoreRecord>(legacyId)
+                if (legacy && !legacy.retired) return { record: legacy, material: legacyMaterial }
+            }
+        }
+        return null
+    } finally {
+        db.close()
+    }
 }
 
 /**
@@ -536,29 +613,8 @@ export const getAddressByPin = async (pin: string) => {
  * @throws Error if PIN is invalid
  */
 export const getSealxPkRecord = async (pin: string, legacyMaterial?: string) => {
-    const db = privateKeyTable()
-    try {
-        // Validate inputs
-        if (!pin) {
-            throw new Error('Invalid parameters');
-        }
-        const id = recordIdFromMaterial(pin)
-        let result = await db.getItem<PrivateKeyStoreRecord>(id);
-        // Pepper-rotation lookup. A pre-rotation record's id is SHA256(hashPinLegacy(userPin)),
-        // which CANNOT be recomputed from `pin` = SHA256(hashPin(userPin)): the hash is one-way, so
-        // re-peppering the material yields a different id that never matches. Callers that hold both
-        // materials pass legacyMaterial explicitly (the panel sends hashPin + hashPinLegacy on
-        // KEY_MIGRATE, see core/background migrateSessionKey). Gated on an actual rotation.
-        if (!result && SEALX_KEY_VERSION >= 2 && legacyMaterial) {
-            const legacyId = recordIdFromMaterial(legacyMaterial)
-            if (legacyId && legacyId !== id) {
-                result = await db.getItem<PrivateKeyStoreRecord>(legacyId);
-            }
-        }
-        return result
-    } finally {
-        db.close()
-    }
+    const resolved = await resolvePrivateKeyRecord(pin, legacyMaterial)
+    return resolved?.record ?? undefined
 }
 
 /**
@@ -635,9 +691,18 @@ export const migratePrivateKey = async (pin: string, oldPin: string): Promise<Mi
         await withDbLock(async () => {
             const wdb = privateKeyTable()
             try {
+                // Write the current-pepper record first, then TOMBSTONE (do not delete) the legacy
+                // row so an older build can still roll back to it, and so the migration is reversible.
                 await wdb.setItem(upgraded.id, upgraded)
-                // Only remove the legacy copy once the new one is safely stored.
-                await wdb.removeItem(legacyId)
+                const tombstone: PrivateKeyStoreRecord = { ...legacy, retired: true, retiredAt: Date.now() }
+                await wdb.setItem(legacyId, tombstone)
+                // Retire/clear any OTHER live rows (single-wallet invariant) but keep tombstones.
+                const rows = await wdb.getAll<PrivateKeyStoreRecord>()
+                for (const row of rows) {
+                    if (!row || row.id === upgraded.id || row.id === legacyId) continue
+                    if (row.retired) continue
+                    await wdb.removeItem(row.id)
+                }
             } finally {
                 wdb.close()
             }
@@ -653,14 +718,14 @@ export const migratePrivateKey = async (pin: string, oldPin: string): Promise<Mi
     }
 }
 
-/** Persists the current pepper version into base-info for observability/rollback. */
+/** Persists the current pepper kind into base-info for observability/rollback. */
 const markPepperVersion = async () => {
     try {
         const db = sealxTable()
         try {
             const info = await db.getItem<SealxBaseInfo>(baseInfoKey)
-            if (info && info.pepperVersion !== SEALX_KEY_VERSION) {
-                info.pepperVersion = SEALX_KEY_VERSION
+            if (info && info.pepperKind !== PEPPER_KIND_CURRENT) {
+                info.pepperKind = PEPPER_KIND_CURRENT
                 await db.setItem(baseInfoKey, info)
             }
         } finally {
@@ -792,19 +857,19 @@ export const installDB = (dbName: string, tables: string[], version: number = 1)
  * @returns Promise resolving to the created SealxSession
  * @throws PinError if address cannot be retrieved
  */
-export const generateSession = async (pin: string, host: string = '', userId: string = '') => {
+export const generateSession = async (pin: string, host: string = '', userId: string = '', legacyMaterial?: string) => {
     const key = sessionKey(host, userId)
     const sessionId = CryptoJS.SHA256(key + Date.now()).toString()
     const sealxInfo = await getSealxInfo()
     // Read through clampSessionTimeout so a pre-fix poisoned value (e.g. 1e12 written by a page)
     // cannot keep auto-lock disabled after the extension is upgraded. 3 is the historical default.
     const expire = Date.now() + clampSessionTimeout(sealxInfo?.sessionTimeout, 3) * 60 * 1000
-    const address = await getAddressByPin(pin)
+    const address = await getAddressByPin(pin, legacyMaterial)
     if (!address) {
         throw new PinError()
     }
     const setSession = sessionStore.getState().setSession
-    const pk = await getPrivateKey(pin)
+    const pk = await getPrivateKey(pin, legacyMaterial)
     if (!pk) {
         throw new PinError()
     }
@@ -833,12 +898,12 @@ export const generateSession = async (pin: string, host: string = '', userId: st
     return session
 }
 
-export const pkHex = async (pin: string, host: string = '', userId: string = '', expire: number = 0, sessionId: string = '') => {
-    const address = await getAddressByPin(pin)
+export const pkHex = async (pin: string, host: string = '', userId: string = '', expire: number = 0, sessionId: string = '', legacyMaterial?: string) => {
+    const address = await getAddressByPin(pin, legacyMaterial)
     if (!address) {
         throw new PinError()
     }
-    const pk = await getPrivateKey(pin)
+    const pk = await getPrivateKey(pin, legacyMaterial)
     // Previously returned '' here, which the export flow happily wrote into a bundle that could
     // never import ("Import key failed"). Fail loudly instead of producing an empty backup.
     if (!pk) {

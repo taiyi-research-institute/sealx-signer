@@ -2,7 +2,7 @@ import { decryptPrivateKey, encryptPrivateKey, slatGenerator, PinError, DataCorr
 import type { PrivateKey, PrivateKeyStoreRecord } from "../models";
 import CryptoJS from "crypto-js";
 import { createWallet } from "./wallet";
-import { SEALX_KEY_VERSION } from "@src/core/background";
+import { PEPPER_KIND_CURRENT } from "./install-pepper";
 import { recordIdFromMaterial } from "./record-identity";
 
 // ---------------------------------------------------------------------------
@@ -128,7 +128,7 @@ export const encodePrivateKey = async (address: string, privateKey: string, pin:
         iv: encryptedRecord.iv,         // IV for second layer encryption
         slat: salt1,                    // Salt for second layer key derivation
         kdfVersion: KDF_VERSION_CURRENT, // Decryption reads this to pick the right KDF
-        pepperVersion: SEALX_KEY_VERSION // Which pepper derived this record's id/material
+        pepperKind: PEPPER_KIND_CURRENT // Which pepper derived this record's id/material
     };
     return storeRecord
 }

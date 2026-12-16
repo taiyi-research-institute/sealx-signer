@@ -5,24 +5,17 @@ import type { Eip712Struct, SealxSession } from "sealx-core"
 import { clearAuthSecret, getAuthSecret, setAuthSecret } from '@src/entries/popup/state/auth-secret'
 import { buildAuthedRequest } from '@src/providers/request-auth'
 import { stripAuthSecret } from '../state/auth-secret-util.js'
+import {
+    ensureInstallPepper,
+    LEGACY_PEPPER,
+    PEPPER_KIND_CURRENT,
+    PEPPER_KIND_LEGACY,
+} from '@src/entries/background/utils/install-pepper'
 
-// Historical (pre-rotation) pepper. This value is PUBLIC: it was committed to git
-// history and MUST be shipped inside the extension so records written under it can
-// be located and migrated on unlock — so it cannot be hidden from the bundle.
-// It is env-overridable (VITE_LEGACY_SEALX_KEY) so production can inject it from a
-// secret and eventually stop shipping the literal; the hardcoded value below is a
-// last-resort fallback ONLY, to avoid locking users out if the env var is missing.
-const LEGACY_SEALX_KEY =
-    import.meta.env.VITE_LEGACY_SEALX_KEY ||
-    '7f35d4e45d3724baa39beb35202c6955a55e24fff815335c4c72b86d3b8ffa7c'
-const SEALX_KEY = import.meta.env.VITE_SEALX_KEY || LEGACY_SEALX_KEY
-
-/**
- * Pepper generation currently in use. Bump to 2 (and set VITE_SEALX_KEY to the
- * NEW, rotated pepper) when performing the Step B rotation. While version === 1 the
- * old pepper is also the current one, so legacy key migration is a no-op.
- */
-export const SEALX_KEY_VERSION = Number(import.meta.env.VITE_SEALX_KEY_VERSION ?? 1)
+// The historical public pepper lives in utils/install-pepper.js (shared with background-side
+// modules). Re-exported here for callers of the panel client.
+export { LEGACY_PEPPER, PEPPER_KIND_CURRENT, PEPPER_KIND_LEGACY }
+export type PepperKind = 'public-legacy' | 'install'
 
 declare global {
     interface Window {
@@ -34,26 +27,27 @@ declare global {
 }
 
 /**
- * Hashes a pin with the SEALX_KEY using SHA256
+ * Hashes a pin with the CURRENT (per-install random) pepper using SHA256.
+ * Async because the pepper must be read from (or lazily generated into) chrome.storage.local.
+ * Use `hashPinLegacyPublic` to derive material for the historical public pepper.
  * @param pin The pin to hash
  * @returns Hex string of the hashed pin
  */
-export const hashPin = (pin: string): string => {
-    return CryptoJS.SHA256(pin + SEALX_KEY).toString(CryptoJS.enc.Hex)
+export const hashPin = async (pin: string): Promise<string> => {
+    const pepper = await ensureInstallPepper()
+    return CryptoJS.SHA256(pin + pepper).toString(CryptoJS.enc.Hex)
 }
 
 /**
- * Hashes a pin with the LEGACY pepper — only meaningful once the pepper has been
- * rotated (SEALX_KEY_VERSION >= 2). Used to locate and migrate records written
- * under the old pepper. At version 1 it equals hashPin().
+ * Hashes a pin with the LEGACY (public) pepper. Used ONLY to locate/dedup records written before
+ * the per-install pepper existed. Stays synchronous (no storage read) and fails loudly if the
+ * constant is ever lost, rather than deriving against an empty pepper and stranding records.
  */
 export const hashPinLegacy = (pin: string): string => {
-    // Fail loudly rather than derive against an empty/undefined pepper — the latter
-    // would silently produce a wrong id and strand records from migration.
-    if (!LEGACY_SEALX_KEY) {
-        throw new Error('LEGACY_SEALX_KEY unavailable; cannot migrate records from the old pepper.')
+    if (!LEGACY_PEPPER) {
+        throw new Error('LEGACY_PEPPER unavailable; cannot locate records from the old pepper.')
     }
-    return CryptoJS.SHA256(pin + LEGACY_SEALX_KEY).toString(CryptoJS.enc.Hex)
+    return CryptoJS.SHA256(pin + LEGACY_PEPPER).toString(CryptoJS.enc.Hex)
 }
 
 /**
@@ -106,7 +100,7 @@ const sendMessage = async <T>(payload: unknown, topic: SealxTopic): Promise<T> =
  * @returns Promise resolving when initialization is complete
  */
 export const initializeSealx = async (pin: string): Promise<string> => {
-    return await sendMessage<string>(hashPin(pin), SealxTopic.INITIALIZE)
+    return await sendMessage<string>(await hashPin(pin), SealxTopic.INITIALIZE)
 }
 
 /**
@@ -117,10 +111,14 @@ export const initializeSealx = async (pin: string): Promise<string> => {
  * @returns Promise resolving when pin reset is complete
  */
 export const resetSealxPin = async (address: string, old: string, pin: string): Promise<string> => {
+    const [oldMaterial, newMaterial] = await Promise.all([hashPin(old), hashPin(pin)])
     return await sendMessage<string>({
         address,
-        old: hashPin(old),
-        pin: hashPin(pin)
+        old: oldMaterial,
+        // Legacy public-pepper material for `old`: lets the SW find a pre-install-pepper record
+        // so a PIN reset works before the (prompted) protection upgrade has run.
+        oldLegacy: hashPinLegacy(old),
+        pin: newMaterial
     }, SealxTopic.RESET_PIN)
 }
 
@@ -130,21 +128,23 @@ export const resetSealxPin = async (address: string, old: string, pin: string): 
  * @returns Promise resolving to boolean indicating if pin is valid
  */
 export const checkPin = async (pin: string): Promise<boolean> => {
-    return await sendMessage<boolean>(hashPin(pin), SealxTopic.CHECK_PIN)
+    return await sendMessage<boolean>(
+        { pin: await hashPin(pin), legacyPin: hashPinLegacy(pin) },
+        SealxTopic.CHECK_PIN,
+    )
 }
 
 /**
- * Migrates a PIN-keyed private-key record from the legacy pepper to the current
- * one, in place. The background server already only holds the *hashed* material,
- * so we send both the new (current-pepper) and legacy material and let it locate
- * the record by either id and rewrite it atomically. Idempotent and a no-op unless
- * the pepper was rotated (SEALX_KEY_VERSION >= 2) and a legacy record still exists.
- * Safe to call before every PIN-bearing operation.
+ * Migrates a PIN-keyed private-key record from the legacy (public) pepper to the current
+ * per-install pepper, in place. The background server already only holds the *hashed* material,
+ * so we send both the current (install-pepper) and legacy material and let it locate the record
+ * by either id and rewrite it atomically. Idempotent and a no-op when the record is already on
+ * the install pepper or does not exist yet. Safe to call before every PIN-bearing operation.
  */
 export const migrateSessionKey = async (pin: string): Promise<void> => {
     try {
         await sendMessage<void>(
-            { pin: hashPin(pin), oldPin: hashPinLegacy(pin) },
+            { pin: await hashPin(pin), oldPin: hashPinLegacy(pin) },
             SealxTopic.KEY_MIGRATE,
         )
     } catch (error) {
@@ -162,7 +162,10 @@ export const migrateSessionKey = async (pin: string): Promise<void> => {
  */
 export const login = async (pin: string, userId: string = '', host: string = ''): Promise<SealxSession> => {
     const res = await sendMessage<SealxSession & { authSecret?: string }>({
-        pin: hashPin(pin),
+        pin: await hashPin(pin),
+        // Legacy public-pepper material so a pre-install-pepper record can still be unlocked
+        // (and transparently migrated by KEY_MIGRATE) before the user runs the protection upgrade.
+        legacyPin: hashPinLegacy(pin),
         userId,
         host
     }, SealxTopic.LOGIN)
@@ -212,11 +215,24 @@ export const setSessionTimeout = async (time: number): Promise<number> => {
  * @returns Promise resolving to boolean indicating if verification succeeded
  */
 export const verifyTempCode = async (tpPin: string, ecSession: string): Promise<boolean> => {
-    return await sendMessage<boolean>({ tpPin: hashPin(tpPin), ecSession }, SealxTopic.VERIFY_TEMP_CODE)
+    return await sendMessage<boolean>({
+        tpPin: await hashPin(tpPin),
+        // Old bundles were keyed with the legacy public-pepper material; send it too so import
+        // still works until the pepper-free v2 format ships.
+        tpPinLegacy: hashPinLegacy(tpPin),
+        ecSession,
+    }, SealxTopic.VERIFY_TEMP_CODE)
 }
 
 export const importKey = async (pin: string, ecSession: string, tpPin: string): Promise<string> => {
-    return await sendMessage<string>({ pin: hashPin(pin), ecSession, tpPin: hashPin(tpPin) }, SealxTopic.IMPORT_KEY)
+    const [pinMaterial, tpMaterial] = await Promise.all([hashPin(pin), hashPin(tpPin)])
+    return await sendMessage<string>({
+        pin: pinMaterial,
+        legacyPin: hashPinLegacy(pin),
+        ecSession,
+        tpPin: tpMaterial,
+        tpPinLegacy: hashPinLegacy(tpPin),
+    }, SealxTopic.IMPORT_KEY)
 }
 
 export const bindKey = async (userId: string, host: string, pk: string): Promise<string> => {
@@ -239,7 +255,11 @@ export const pkHex = async (
     expire: number = 0,
     sessionId: string = ''
 ): Promise<string> => {
-    return await sendMessage<string>({ pin: hashPin(pin), host, userId, expire, sessionId }, SealxTopic.PK_HEX)
+    return await sendMessage<string>({
+        pin: await hashPin(pin),
+        legacyPin: hashPinLegacy(pin),
+        host, userId, expire, sessionId,
+    }, SealxTopic.PK_HEX)
 }
 
 export const sign = async (userId: string, host: string, signContent: Eip712Struct | Eip712Struct[]): Promise<{ signature: string, address: string } | { signature: string, address: string }[] | null> => {

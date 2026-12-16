@@ -171,7 +171,7 @@ export const KeyExport = () => {
             }
 
             // 3. 使用临时密码加密更新后的session
-            const encoded = await encodeSession(hashPin(tpPin), updatedSession)
+            const encoded = await encodeSession(await hashPin(tpPin), updatedSession)
 
             if (exportMethod === 'local') {
                 // 本地导出

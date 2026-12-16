@@ -415,11 +415,16 @@ messager.on(SealxTopic.BIND_PK, async (request: SealxRequest<{ pk: string, userI
     return await addUser(userId, host, { pk })
 }, MessageChannel.POPUP)
 
-messager.on(SealxTopic.RESET_PIN, async (request: SealxRequest<{ address: string, old: string, pin: string }>) => {
+messager.on(SealxTopic.RESET_PIN, async (request: SealxRequest<{ address: string, old: string, oldLegacy?: string, pin: string }>) => {
     if (!isPanelOrigin(request)) {
         throw new Error('Request rejected: sensitive operations must originate from the SealX panel.')
     }
-    const res = await resetSealxPin(request.payload.address, request.payload.old, request.payload.pin)
+    const res = await resetSealxPin(
+        request.payload.address,
+        request.payload.old,
+        request.payload.pin,
+        request.payload.oldLegacy,
+    )
     revokeAllSessionSecrets()
     sessionStore.getState().clearAllSession()
     clearAllSessionRuntimeState()
@@ -473,11 +478,11 @@ messager.on(SealxTopic.SET_SCREEN_OFF_TIMER, async (request: SealxRequest<number
  * @param request - Contains pin and address to validate
  * @returns Promise resolving to boolean indicating if PIN is valid
  */
-messager.on(SealxTopic.CHECK_PIN, async (request: SealxRequest<string>) => {
+messager.on(SealxTopic.CHECK_PIN, async (request: SealxRequest<{ pin: string, legacyPin?: string }>) => {
     if (!isPanelOrigin(request)) {
         throw new Error('Request rejected: sensitive operations must originate from the SealX panel.')
     }
-    return await checkPin(request.payload)
+    return await checkPin(request.payload.pin, request.payload.legacyPin)
 })
 
 /**
@@ -523,7 +528,7 @@ messager.on(SealxTopic.INITIALIZE, async (request: SealxRequest<string>) => {
  * @param request - Contains optional userId and host, plus required pin
  * @returns Promise resolving to the generated session
  */
-messager.on(SealxTopic.LOGIN, async (request: SealxRequest<{ userId?: string, host?: string, pin: string }>) => {
+messager.on(SealxTopic.LOGIN, async (request: SealxRequest<{ userId?: string, host?: string, pin: string, legacyPin?: string }>) => {
     // The LOGIN reply carries the session-scoped auth secret. It must never reach a web page:
     // only the extension panel (no transport tabId) may trigger a login / secret issuance.
     if (!isPanelOrigin(request)) {
@@ -537,7 +542,12 @@ messager.on(SealxTopic.LOGIN, async (request: SealxRequest<{ userId?: string, ho
     if (request.payload.host && request.payload.userId) {
         await addUser(request.payload.userId, request.payload.host)
     }
-    const session = await generateSession(request.payload.pin, request.payload.host ?? '', request.payload.userId ?? '')
+    const session = await generateSession(
+        request.payload.pin,
+        request.payload.host ?? '',
+        request.payload.userId ?? '',
+        request.payload.legacyPin,
+    )
     const authSecret = await createAuthStore(chrome.storage.session).issue(session.sessionId)
     console.warn('[TRACE-CONNECT:BG] LOGIN session generated', {
         sessionUserId: session.userId,
@@ -550,20 +560,24 @@ messager.on(SealxTopic.LOGIN, async (request: SealxRequest<{ userId?: string, ho
 
 messager.on(SealxTopic.IMPORT_KEY, async (request: SealxRequest<{
     pin: string,
+    legacyPin?: string,
     ecSession: string
-    tpPin: string
+    tpPin: string,
+    tpPinLegacy?: string
 }>) => {
     if (!isPanelOrigin(request)) {
         throw new Error('Request rejected: sensitive operations must originate from the SealX panel.')
     }
-    // Verify PIN correctness
-    const isPinValid = await checkPin(request.payload.pin)
+    // Verify PIN correctness (dual material so a pre-install-pepper wallet still passes).
+    const isPinValid = await checkPin(request.payload.pin, request.payload.legacyPin)
     if (!isPinValid) {
         throw new Error('PIN code error')
     }
 
-    const session = await decodeSession(request.payload.tpPin, request.payload.ecSession)
-    const privateKey: string | null = await decodeSessionPrivateKey(session)
+    const { privateKey } = await decodeBundleWithMaterials(
+        [request.payload.tpPin, request.payload.tpPinLegacy],
+        request.payload.ecSession,
+    )
     if (privateKey) {
         const res = await initializeSealx(request.payload.pin, privateKey)
         if (!res) {
@@ -579,8 +593,35 @@ messager.on(SealxTopic.IMPORT_KEY, async (request: SealxRequest<{
     throw new Error('Import key failed')
 })
 
+/**
+ * Try to decode an export bundle with the given candidate tpPin materials, in order.
+ * After the pepper moved to a per-install value, bundles exported earlier are keyed with the
+ * legacy public-pepper material, so both must be attempted until v2 (pepper-free) backups land.
+ * Returns the first (session, privateKey) that yields a private key, or the last decode error.
+ * @param {string[]} materials
+ * @param {string} ecSession
+ */
+const decodeBundleWithMaterials = async (
+    materials: Array<string | undefined>,
+    ecSession: string,
+): Promise<{ session: Awaited<ReturnType<typeof decodeSession>> | null; privateKey: string | null; error?: unknown }> => {
+    let lastError: unknown = null
+    for (const material of materials) {
+        if (!material) continue
+        try {
+            const session = await decodeSession(material, ecSession)
+            const privateKey = await decodeSessionPrivateKey(session)
+            if (privateKey) return { session, privateKey }
+        } catch (error) {
+            lastError = error
+        }
+    }
+    return { session: null, privateKey: null, error: lastError }
+}
+
 messager.on(SealxTopic.VERIFY_TEMP_CODE, async (request: SealxRequest<{
     tpPin: string,
+    tpPinLegacy?: string,
     ecSession: string
 }>) => {
     if (!isPanelOrigin(request)) {
@@ -590,19 +631,16 @@ messager.on(SealxTopic.VERIFY_TEMP_CODE, async (request: SealxRequest<{
     // attempt accounting (the PIN throttle only covers getPrivateKey/getAddressByPin), and each
     // miss costs ~1.9M PBKDF2 rounds. `locked` throws before we spend the work.
     await assertBundleNotLocked()
-    try {
-        const session = await decodeSession(request.payload.tpPin, request.payload.ecSession)
-        const privateKey: string | null = await decodeSessionPrivateKey(session)
-        if (privateKey) {
-            await recordBundleSuccess()
-            return true
-        }
-        await recordBundleFailure()
-        return false
-    } catch {
-        await recordBundleFailure()
-        return false
+    const { privateKey } = await decodeBundleWithMaterials(
+        [request.payload.tpPin, request.payload.tpPinLegacy],
+        request.payload.ecSession,
+    )
+    if (privateKey) {
+        await recordBundleSuccess()
+        return true
     }
+    await recordBundleFailure()
+    return false
 })
 
 /**
@@ -612,6 +650,7 @@ messager.on(SealxTopic.VERIFY_TEMP_CODE, async (request: SealxRequest<{
  */
 messager.on(SealxTopic.PK_HEX, async (request: SealxRequest<{
     pin: string,
+    legacyPin?: string,
     host?: string,
     userId?: string,
     expire?: number,
@@ -621,8 +660,8 @@ messager.on(SealxTopic.PK_HEX, async (request: SealxRequest<{
         throw new Error('Request rejected: sensitive operations must originate from the SealX panel.')
     }
     try {
-        const { pin, host = '', userId = '', expire = 0, sessionId = '' } = request.payload
-        const hex = await pkHex(pin, host, userId, expire, sessionId)
+        const { pin, legacyPin, host = '', userId = '', expire = 0, sessionId = '' } = request.payload
+        const hex = await pkHex(pin, host, userId, expire, sessionId, legacyPin)
         return hex
     } catch (error) {
         console.error('Failed to export private key as hex:', error)
@@ -737,11 +776,12 @@ const initialize = async (pin: string) => {
  * Validates a PIN against the stored wallet.
  * Rate limiting is enforced in state/getAddressByPin so all PIN entry points
  * share one lock policy.
- * @param pin - PIN to validate
+ * @param pin - install-pepper material
+ * @param legacyMaterial - legacy public-pepper material (for pre-rotation records)
  * @returns Promise resolving to boolean indicating if PIN is valid
  */
-const checkPin = async (pin: string) => {
-    const address = await getAddressByPin(pin)
+const checkPin = async (pin: string, legacyMaterial?: string) => {
+    const address = await getAddressByPin(pin, legacyMaterial)
     return !!address
 }
 

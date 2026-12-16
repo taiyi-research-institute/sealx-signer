@@ -35,8 +35,10 @@ condition = "AND"
 paths = [
   # Public SHA-256 checksums in CI (gitleaks tarball) and the historical, PUBLIC
   # LEGACY_SEALX_KEY pepper (documented in SECURITY.md: non-secret, must ship to
-  # migrate old records, env-overridable; real fix is Step-B rotation).
-  '''^(?:\.github/workflows/|extension/src/core/background/index\.ts)''',
+  # migrate old records; env-overridable; real fix is Step-B rotation). The pepper
+  # literal now lives in the install-pepper module (shared with background-side code)
+  # as well as the legacy core/background reference.
+  '''^(?:\.github/workflows/|extension/src/core/background/index\.ts|extension/src/entries/background/utils/install-pepper\.js)''',
 ]
 regexes = [
   # The pinned gitleaks release tarball's public SHA-256 (a checksum, not a credential).

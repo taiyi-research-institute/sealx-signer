@@ -44,11 +44,20 @@ export interface PrivateKeyStoreRecord {
      */
     kdfVersion?: number
     /**
-     * Pepper generation used when this record was written.
-     *  - undefined or 1: legacy pepper (`LEGACY_SEALX_KEY`).
-     *  - 2+: the rotated pepper (`VITE_SEALX_KEY`, SEALX_KEY_VERSION).
-     * Drives migration of the storage id (which depends on the hashed pin material).
+     * Tombstone markers set when a record is superseded by the pepper protection upgrade. A retired
+     * row is NEVER used to unlock/sign (the resolver skips it) but is retained so an older build
+     * can still roll back to it, and for audit. `retiredAt` enables a future expiry.
      */
+    retired?: boolean
+    retiredAt?: number
+    /**
+     * Which pepper derived this record's id/material:
+     *  - 'install': per-install random pepper (current, default for new records).
+     *  - 'public-legacy' (or undefined on pre-existing rows): the historical public pepper.
+     * The storage id depends on the hashed pin material, so this drives migration/dual lookup.
+     */
+    pepperKind?: 'public-legacy' | 'install'
+    /** @deprecated numeric generation, superseded by pepperKind. Kept for reading old rows. */
     pepperVersion?: number
 }
 
@@ -68,6 +77,8 @@ export type SealxBaseInfo = {
     updateTime: number
     installedTime: number;
     sessionTimeout?: number
-    /** Pepper generation under which the stored private-key record(s) were written. */
+    /** Pepper kind under which the stored private-key record(s) were written. */
+    pepperKind?: 'public-legacy' | 'install'
+    /** @deprecated numeric generation, superseded by pepperKind. Kept for reading old rows. */
     pepperVersion?: number
 };

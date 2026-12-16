@@ -69,7 +69,7 @@ test('migratePrivateKey-style comparison would short-circuit on equal ids', () =
 
 // ---- wiring: the storage layer must not reintroduce the double-hash fallback ----
 
-test('the state layer takes legacy material as a parameter, never re-peppers the current one', () => {
+test('the state layer resolves by material candidates, never re-peppers the current one', () => {
   const src = readFileSync(
     new URL('../src/entries/background/state/index.ts', import.meta.url),
     'utf8',
@@ -79,8 +79,12 @@ test('the state layer takes legacy material as a parameter, never re-peppers the
     /hashPinLegacy\(pin\)/,
     'deriving the legacy id from the current material can never match a stored record',
   );
-  assert.match(src, /export const getSealxPkRecord = async \(pin: string, legacyMaterial\?: string\)/);
-  assert.match(src, /SEALX_KEY_VERSION >= 2 && legacyMaterial/);
+  // Dual-material resolver: install material first, legacy material only on a miss, and it returns
+  // the MATCHED material so the caller decrypts with the pepper that actually wrote the record.
+  assert.match(src, /const resolvePrivateKeyRecord = async \(/);
+  assert.match(src, /if \(legacyMaterial\) \{/);
+  assert.match(src, /return \{ record: legacy, material: legacyMaterial \}/);
+  assert.match(src, /const \{ record: result, material: matchedMaterial \} = resolved/);
   assert.match(src, /recordIdFromMaterial\(pin\)/);
   assert.match(src, /recordIdFromMaterial\(oldPin\)/);
 });
