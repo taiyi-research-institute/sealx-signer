@@ -93,6 +93,10 @@ an upgrade.
   so binding the file to it only bought fragility. Import tries the install-independent candidate
   first, then the install-pepper one. Consequence for releases: a bundle written by this build is
   also readable by *older* builds, so it does not add a rollback boundary.
+- **New permission: `clipboardWrite`.** The export screen generates the recovery password and offers
+  Copy, so it needs clipboard write access (`extension/manifest/manifest.json`). It changes no stored
+  data and no upgrade behaviour; the copy path already falls back to a selection-based copy and tells
+  the user to copy manually if both fail. Expect it in the Chrome Web Store permission disclosure.
 - **One-time PIN re-entry.** An update clears `chrome.storage.session` (where the per-login auth
   secret lives, never persisted by design), so the first use after an update asks for the PIN.
 - **Site bindings re-link once.** `connect` and the POPUP relay resolve the site from the transport
@@ -112,7 +116,13 @@ Pre-publish upgrade check (the side panel cannot be driven by Playwright — do 
    migrated (`pepperKind: 'install'`, legacy row `retired: true`) and signing works.
 3. Re-export, then import that file into a **different profile / clean install** — this is the check
    that the bundle key is install-independent. Then import the OLD backup here (both tpPin materials
-   must still be tried).
+   must still be tried). While re-exporting, verify the recovery-password flow: a 20-character
+   password is generated for you, **Export Now stays disabled until you tick "I have saved this
+   password"**, Copy puts the exact displayed string on the clipboard (what you saw is what was
+   encrypted), Regenerate resets that confirmation, and the custom-password path rejects anything
+   under 12 characters or with only two character classes. The clean-install import must succeed
+   with the **generated** password, and importing the OLD backup must still succeed with its
+   short (≥6) password — import has no minimum on purpose.
 4. Click "Later" three times across logins: the 4th login must NOT interrupt, and Key Management must
    still show the badge entry point.
 5. Confirm a brand-new install on the new build provisions a pepper, creates a record under it, and

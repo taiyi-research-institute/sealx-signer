@@ -128,15 +128,27 @@ while the blocking delta scans stay green for commits that don't introduce a new
   itself legacy, or its upgrade prompt silently disappears forever. Pinned by
   `extension/test/record-identity.test.mjs`, `extension/test/install-pepper.test.mjs`,
   `extension/test/record-candidates.test.mjs` and `extension/test/pepper-stamp.test.mjs`.
+- **Backup recovery password is generated, not typed.** The export screen creates the recovery
+  password with `crypto.getRandomValues` (`extension/src/entries/popup/utils/recovery-password.js`,
+  20 characters over a 56-symbol confusable-free alphabet ≈ 116 bits), shows it once, offers Copy /
+  Regenerate, and will not export until the user confirms they saved it offline. A hand-written
+  password is still accepted but must clear a real floor (≥12 characters, ≥3 character classes, no
+  dictionary word, no 4-character run/sequence/keyboard row, no leading or trailing whitespace).
+  This is the secret that matters for a stolen backup file: it is checked offline, forever, with no
+  throttle — the old "at least 6 characters" rule was ~40 bits. **Import keeps no minimum**, so
+  backups written under the old rule stay restorable. Pinned by `extension/test/recovery-password.test.mjs`.
 - **Known limits / still open:** (1) The backup envelope is now keyed with install-independent
   material (`hashPinLegacy(tempPin)`) so a re-exported bundle survives a reinstall — but it is still
   the v1 shape: the outer KDF is PBKDF2@100k and the inner key mixes in one-time session metadata
   (`sessionId`/`expire`). The self-describing, recovery-password-only v2 envelope is the remaining fix
-  (see the plan / `docs/wallet-kdf-migration.md`). (2) The
+  (see the plan / `docs/wallet-kdf-migration.md`). The 100k cost is no longer the weak link now that
+  the password is generated (~116 bits ⇒ offline guessing is infeasible at any iteration count), and
+  raising it cannot be done before v2 because the file carries no field to declare the count — a
+  silent change would make every existing backup un-importable. (2) The
   PIN stays 6 chars for memorability; entropy of the *login* secret is therefore modest — mitigation
   is the per-install pepper (kills precomputation) + 600k KDF + persisted throttle, with weak-PIN
-  warnings planned. The *backup* secret is the offline-brute-forcable one and is being strengthened
-  (generated high-entropy recovery password, ≥12, out-of-band storage). See RELEASING.md for the
+  warnings planned. The *backup* secret is the offline-brute-forcable one and is now generated
+  high-entropy with out-of-band storage (see the bullet above). See RELEASING.md for the
   rollback boundary (records upgraded to `kdfVersion: 2` are not readable by pre-`6628fce` builds).
 - **Background intake is default-deny.** The content-script bridge relays any message
   carrying a `header`, so trust is decided by transport, not by claimed fields:

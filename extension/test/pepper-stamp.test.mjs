@@ -74,8 +74,8 @@ test('only the security-upgrade screen runs the pepper migration', () => {
 // ---- 4. a backup you cannot open elsewhere is not a backup ----
 
 test('the bundle is keyed with install-independent material', () => {
-    assert.match(EXPORT, /encodeSession\(hashPinLegacy\(tpPin\), updatedSession\)/);
-    assert.doesNotMatch(EXPORT, /encodeSession\(await hashPin\(tpPin\)/);
+    assert.match(EXPORT, /encodeSession\(hashPinLegacy\(recoveryPassword\), updatedSession\)/);
+    assert.doesNotMatch(EXPORT, /encodeSession\(await hashPin\(/);
 });
 
 test('import tries the install-independent candidate first, in both bundle paths', () => {

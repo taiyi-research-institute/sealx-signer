@@ -32,7 +32,8 @@
     "tabs",
     "identity",
     "alarms",
-    "sidePanel"
+    "sidePanel",
+    "clipboardWrite"
   ],
   "commands": {
     "enable-pin-input": {
