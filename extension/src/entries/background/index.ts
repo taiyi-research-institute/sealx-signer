@@ -14,6 +14,7 @@ import {
     initializeSealx,
     initializeSealxInfo,
     installDB,
+    markBackupTaken,
     migratePrivateKey,
     pkHex,
     recordBundleFailure,
@@ -527,14 +528,17 @@ messager.on(SealxTopic.GET_SECURITY_STATUS, async (request: SealxRequest) => {
 })
 
 /**
- * The panel reports that it showed a prompt, so the SW can enforce the soft cap and later switch
- * to a badge. `kind` is 'upgrade' | 'reexport'. Panel-only, side-effect-free for pages.
+ * The panel reports a security-prompt outcome so the SW can enforce the soft cap and later switch
+ * to a badge. `kind` is 'upgrade' | 'reexport' | 'backup'. 'backup' clears the re-export obligation
+ * (called after a successful export). Panel-only, side-effect-free for pages.
  */
-messager.on(SealxTopic.RECORD_SECURITY_PROMPT, async (request: SealxRequest<{ kind: 'upgrade' | 'reexport' }>) => {
+messager.on(SealxTopic.RECORD_SECURITY_PROMPT, async (request: SealxRequest<{ kind: 'upgrade' | 'reexport' | 'backup' }>) => {
     if (!isPanelOrigin(request)) {
         throw new Error('Request rejected: prompt accounting is panel-only.')
     }
-    if (request.payload?.kind === 'reexport') {
+    if (request.payload?.kind === 'backup') {
+        await markBackupTaken()
+    } else if (request.payload?.kind === 'reexport') {
         await recordReexportPrompt()
     } else {
         await recordUpgradePrompt()

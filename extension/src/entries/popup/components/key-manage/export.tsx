@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react"
+import { useLocation } from "react-router-dom"
 import { useSealXNavigate } from "../../hooks/useSealXNavigate"
 import { PinPopup } from "./PinPopup"
 import './styles.css'
@@ -7,7 +8,7 @@ import CloseEye from '@assets/svg/close-eye.svg?react'
 import OpenEye from '@assets/svg/open-eye.svg?react'
 import { useRequestContext } from "@src/hooks/useRequestContextHook"
 import { encodeSession } from "@src/core/utils/helper"
-import { hashPin, migrateSessionKey, pkHex } from "@src/core/background"
+import { hashPin, migrateSessionKey, pkHex, recordSecurityPrompt } from "@src/core/background"
 // import copy from 'copy-text-to-clipboard'
 import { useErrorStore, useSuccessStore } from "@src/core/state"
 import Radio from "@src/components/radio"
@@ -30,6 +31,8 @@ declare global {
 
 export const KeyExport = () => {
     const navigate = useSealXNavigate()
+    const location = useLocation()
+    const upgradeBanner = (location.state as { reason?: string } | null)?.reason === 'protection-upgrade'
     const { request, session } = useRequestContext()
     const [tpPin, setTpPin] = useState<string>('') // 临时密码 - 改为用户输入
     const [confirmPin, setConfirmPin] = useState<string>('') // 确认密码
@@ -144,7 +147,7 @@ export const KeyExport = () => {
         try {
             // 0. Upgrade any legacy-pepper record to the current pepper before export.
             await migrateSessionKey(userPin)
-                // 1. 调用pkHex获取加密的私钥
+            // 1. 调用pkHex获取加密的私钥
             const encryptedPk = await pkHex(
                 userPin,
                 session?.host || '',
@@ -189,7 +192,7 @@ export const KeyExport = () => {
                 await writable.write(encoded)
                 await writable.close()
 
-                setSuccess('Export successful. Key file has been saved as "sealx.key".')
+                setSuccess('Export successful. Key file has been saved as "sealx.key".'); recordSecurityPrompt('backup').catch(() => {})
             } else {
                 // Google Drive导出
                 if (googleDrive && googleDriveStatus !== 'authenticated') {
@@ -207,7 +210,7 @@ export const KeyExport = () => {
                 setGoogleDriveStatus('uploading')
                 try {
                     await googleDrive.uploadFile('sealx.key', encoded)
-                    setSuccess('Export successful. Key file has been uploaded to Google Drive as "sealx.key".')
+                    setSuccess('Export successful. Key file has been uploaded to Google Drive as "sealx.key".'); recordSecurityPrompt('backup').catch(() => {})
                 } catch (err) {
                     console.error('Google Drive upload failed:', err)
                     setGoogleDriveStatus('error')
@@ -280,6 +283,15 @@ export const KeyExport = () => {
     }, [directoryHandle, setError, exportMethod, googleDrive, googleDriveStatus, tpPin, confirmPin, validateTpPin, validateConfirmPin, validateMatch])
     return (
       <div className='key-manage-page'>
+        {upgradeBanner && (
+          <div
+            role="status"
+            className='mb-[1rem] rounded-[12px] border-[0.5px] border-[var(--sx-border)] bg-[var(--sx-surface)] px-[1.25rem] py-[0.875rem] text-[0.8125rem] font-[600] leading-[1.45] text-[var(--sx-text)]'
+          >
+            Security upgrade finished. Export a fresh backup now — backups made before the upgrade
+            are tied to the old shared secret and may not import later.
+          </div>
+        )}
         <section className='key-manage-card'>
           <div className='w-full'>
             <div className='w-full rounded-[12px] border-[var(--sx-border)] px-[1.5rem] pt-[1.0625rem] pb-[1rem]'>

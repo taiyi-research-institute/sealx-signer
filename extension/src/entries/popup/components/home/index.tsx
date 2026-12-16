@@ -3,6 +3,7 @@ import { useSealXNavigate } from '../../hooks/useSealXNavigate';
 import { useGlobalContext } from '@src/hooks/useGlobalContext';
 import { usePopupType } from '@src/hooks/usePopupType';
 import { useSessionStore } from '@src/core/state';
+import { getSecurityStatus, recordSecurityPrompt } from '@src/core/background';
 import Button from '@src/components/button';
 import { VersionFooter } from '../version-footer';
 import './styles.css';
@@ -13,6 +14,27 @@ const Home: React.FC = () => {
   const [activeTabHost, setActiveTabHost] = useState('');
   const { isActionPopup, isSidePanel, isLoading: isPopupTypeLoading } = usePopupType();
   const session = useSessionStore.use.session();
+
+  // Advisory security-upgrade trigger (P1-9). Only runs for an already-unlocked, initialized
+  // wallet. `needsUpgrade` is capped in the SW (badge after MAX_PROMPTS), and navigation goes to
+  // the dedicated screen — never a blocking overlay — so declining (or a status failure) leaves
+  // the wallet fully usable. Sign/bind-initiated logins route elsewhere, so they are never
+  // interrupted by this.
+  useEffect(() => {
+    if (!address || !session) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const status = await getSecurityStatus();
+        if (cancelled || !status.needsUpgrade) return;
+        await recordSecurityPrompt('upgrade');
+        if (!cancelled) navigate('/security-upgrade');
+      } catch {
+        /* status is advisory; never block Home */
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [address, session, navigate]);
 
   useEffect(() => {
     chrome.tabs.query({ active: true, currentWindow: true }, ([tab]) => {

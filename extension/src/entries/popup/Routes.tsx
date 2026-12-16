@@ -16,6 +16,7 @@ import { BindPubKey } from './components/bind-pubkey';
 import { KeyManage } from './components/key-manage';
 import { KeyExport } from './components/key-manage/export';
 import { KeyImport } from './components/key-manage/import';
+import { SecurityUpgrade } from './components/security-upgrade';
 import { Initialized } from './components/initialize/Initialized';
 import { TaskDetail } from './components/task/Task-detail';
 import Home from './components/home';
@@ -117,6 +118,10 @@ const ROUTE_DATA = [
             {
                 path: 'key-import',
                 element: <KeyImport></KeyImport>
+            },
+            {
+                path: 'security-upgrade',
+                element: <SecurityUpgrade />
             }
         ]
     }

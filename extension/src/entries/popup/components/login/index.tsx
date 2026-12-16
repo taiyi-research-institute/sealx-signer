@@ -2,7 +2,7 @@
 import './styles.css';
 import { Password } from '../password';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { login, migrateSessionKey } from '@src/core/background';
+import { login } from '@src/core/background';
 import messager from '@src/core/messager';
 // import { localStorageWrapper } from 'sealx-core';
 import { useRequestContext } from '@src/hooks/useRequestContextHook';
@@ -165,8 +165,11 @@ export default function Login() {
           activeTabHost,
         });
         try {
-          // Upgrade any legacy-pepper record to the current pepper before login.
-          await migrateSessionKey(value);
+          // NOTE: pepper migration is NOT run silently here anymore. Unlock works via
+          // dual-material resolution (state/resolvePrivateKeyRecord), and the upgrade is offered
+          // deliberately on the /security-upgrade screen (reached from Home), so the user is
+          // prompted rather than silently migrated. Per-record KDF upgrades still happen
+          // transparently inside getPrivateKey on this unlock.
           const res = await login(value, userId, activeTabHost);
           console.warn(`[TRACE-CONNECT:LOGIN] login result #${loginCallIndex}`, {
             resUserId: res?.userId,

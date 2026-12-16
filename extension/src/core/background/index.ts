@@ -141,15 +141,25 @@ export const checkPin = async (pin: string): Promise<boolean> => {
  * by either id and rewrite it atomically. Idempotent and a no-op when the record is already on
  * the install pepper or does not exist yet. Safe to call before every PIN-bearing operation.
  */
-export const migrateSessionKey = async (pin: string): Promise<void> => {
+export type MigrateOutcome = 'current' | 'migrated' | 'none' | 'failed'
+
+/**
+ * Run the pepper protection migration for a raw PIN. Returns an outcome so callers (the security
+ * upgrade screen) can react; login/export/import/reset treat it as best-effort and ignore the
+ * value. 'failed' is deliberately not thrown: migration must never block the primary operation.
+ */
+export const migrateSessionKey = async (pin: string): Promise<MigrateOutcome> => {
     try {
-        await sendMessage<void>(
+        const status = await sendMessage<MigrateOutcome>(
             { pin: await hashPin(pin), oldPin: hashPinLegacy(pin) },
             SealxTopic.KEY_MIGRATE,
         )
+        // SW returns the opaque status enum; normalize anything unexpected to 'failed'.
+        return status === 'migrated' || status === 'current' || status === 'none' ? status : 'failed'
     } catch (error) {
         // Migration is best-effort and must never block the primary operation.
         console.warn('[migrateSessionKey] skipped:', error)
+        return 'failed'
     }
 }
 
@@ -278,8 +288,9 @@ export const getSecurityStatus = async (): Promise<{
     }
 }
 
-/** Tell the SW that a security prompt was shown, so it can cap the nagging. Best-effort. */
-export const recordSecurityPrompt = async (kind: 'upgrade' | 'reexport'): Promise<void> => {
+/** Tell the SW that a security prompt was shown (or a fresh backup completed), so it can cap the
+ * nagging / clear the re-export obligation. Best-effort: never breaks the primary operation. */
+export const recordSecurityPrompt = async (kind: 'upgrade' | 'reexport' | 'backup'): Promise<void> => {
     try {
         await sendMessage<boolean>({ kind }, SealxTopic.RECORD_SECURITY_PROMPT)
     } catch (error) {

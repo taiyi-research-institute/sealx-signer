@@ -15,6 +15,7 @@ export default function Layout() {
     '/key-manage': 'Key Management',
     '/key-export': 'Export Signature Key',
     '/key-import': 'Import Signature Key',
+    '/security-upgrade': 'Security Upgrade',
   };
   const pageTitle = pageTitles[pathname] || 'SealX';
 

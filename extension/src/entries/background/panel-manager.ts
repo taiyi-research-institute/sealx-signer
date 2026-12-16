@@ -23,6 +23,7 @@ const ALLOWED_ROUTES = [
     'key-manage',
     'key-export',
     'key-import',
+    'security-upgrade',
 ] as const;
 
 type AllowedRoute = typeof ALLOWED_ROUTES[number];
