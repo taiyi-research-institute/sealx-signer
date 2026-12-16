@@ -28,7 +28,7 @@ const Home: React.FC = () => {
     });
   }, []);
 
-  const connectedHost = session?.host || activeTabHost || 'Not connected';
+  const connectedHost = session?.host || activeTabHost || '';
   const lockMinutes = useMemo(() => {
     if (!session?.expire) return null;
     return Math.max(0, Math.ceil((session.expire - Date.now()) / 60000));
@@ -78,12 +78,18 @@ const Home: React.FC = () => {
           <div className="home-address-label">Signer address</div>
           <div className="home-address-value">{formatAddress(address)}</div>
           <div className="home-session-line">
-            Connected to <span>{connectedHost}</span>
-            {lockMinutes !== null && (
+            {connectedHost ? (
               <>
-                {' '}
-                · locks after <span>{lockMinutes} min</span>
+                Connected to <span>{connectedHost}</span>
+                {lockMinutes !== null && (
+                  <>
+                    {' '}
+                    · locks after <span>{lockMinutes} min</span>
+                  </>
+                )}
               </>
+            ) : (
+              <span>Not connected to any website</span>
             )}
           </div>
         </div>

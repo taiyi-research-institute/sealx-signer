@@ -311,10 +311,19 @@ export default abstract class MessagerBase implements Messager {
       userId: this.session?.userId ?? request.header.userId,
       messagerId: this.id,
     };
+    // Serialize to a plain string. An Error object does not survive chrome.runtime
+    // structured cloning (it arrives as `{}`), so callers would see no message.
+    // Preserve the message so the UI can display the real reason.
+    const errorText =
+      error instanceof Error
+        ? error.message
+        : typeof error === 'string'
+          ? error
+          : (() => { try { return JSON.stringify(error) } catch { return String(error) } })();
     const response: SealxResponse<T> = {
       ...request,
       header,
-      error: error as string,
+      error: errorText,
       receiver: request.sender,
       sender: request.receiver,
       responseId: id,
