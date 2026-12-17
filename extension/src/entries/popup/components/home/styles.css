@@ -26,6 +26,13 @@
     display: block;
 }
 
+.home-advisory-banner {
+    /* Sits between the logo and the status card. Slightly tighter than the shared default because
+       the logo already contributes a bottom margin. */
+    margin-top: -0.25rem;
+    margin-bottom: 0.9rem;
+}
+
 .home-status-card {
     width: 100%;
     text-align: left;

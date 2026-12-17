@@ -338,10 +338,14 @@ export default function Initialize() {
                 </div>
                 <ConfirmDialog
                     open={weakConfirm}
-                    title='This PIN is easy to guess'
-                    description={`${pinAdviceLine || 'It is one of the first values an attacker tries.'} A short PIN is normally fine because wrong guesses are rate-limited, but a guessable one is not. You can still keep it.`}
-                    confirmText='Use it anyway'
-                    cancelText='Choose a different PIN'
+                    title='Choose a stronger PIN?'
+                    description={[
+                        pinAdviceLine || 'This PIN is one of the first values an attacker tries.',
+                        'A 6-character PIN is meant to be memorable, so SealX will not stop you — but the wallet can be attacked offline, where guesses are not rate-limited, and easy PINs are tried first.',
+                        'Change it now, or keep it and carry on.',
+                    ].join('\n\n')}
+                    confirmText='Keep my PIN'
+                    cancelText='Change it'
                     destructive
                     onConfirm={acceptWeakPin}
                     onCancel={rejectWeakPin}

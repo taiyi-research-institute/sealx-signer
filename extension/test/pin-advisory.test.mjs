@@ -130,16 +130,27 @@ test('assessment writes preserve an earned counter, and "use it anyway" parks it
     assert.match(promptBody, /await withDbLock\(/);
 });
 
-test('Home and Key Management offer the PIN change without blocking anything', () => {
+test('Home and Key Management offer the PIN change in place, through the SAME banner', () => {
     const HOME = read('../src/entries/popup/components/home/index.tsx');
     const KEYMANAGE = read('../src/entries/popup/components/key-manage/index.tsx');
-    assert.match(HOME, /if \(status\.needsPinChange\)[\s\S]{0,200}navigate\('\/reset-pin'/);
-    assert.match(HOME, /recordSecurityPrompt\('pin'\)/);
+    const BANNER = read('../src/components/security-banner/index.tsx');
+    // Home no longer redirects: it renders the advisory in place and only navigates when clicked.
+    assert.match(HOME, /if \(status\.needsPinChange\)[\s\S]{0,300}to: '\/reset-pin'/);
+    assert.match(HOME, /recordSecurityPrompt\(advisory\.kind\)/);
+    assert.match(HOME, /<SecurityBanner/);
     // Ordered last: the other two are about the key's protection, this one about the user's choice.
     assert.ok(
         HOME.indexOf('status.needsPinChange') > HOME.indexOf('status.needsReexport'),
         'the PIN advisory must not pre-empt the protection prompts',
     );
     assert.match(KEYMANAGE, /status\.needsPinChange \|\| status\.pinBadge/);
-    assert.match(KEYMANAGE, /navigate\('\/reset-pin'/);
+    assert.match(KEYMANAGE, /navigate\('\/reset-pin', \{ state: \{ reason: 'weak-pin' \} \}\)/);
+    // One component for every advisory, which is what makes "they look the same" a fact rather than
+    // a hope — the PIN banner used to be a hand-copied div with different styling.
+    for (const [name, src] of [['home', HOME], ['key-manage', KEYMANAGE]]) {
+        assert.match(src, /import SecurityBanner from ['"]@src\/components\/security-banner['"]/, name);
+        assert.doesNotMatch(src, /key-upgrade-banner/, name + ' must not hand-roll its own banner');
+    }
+    assert.match(BANNER, /security-banner/);
+    assert.match(BANNER, /security-banner-action/);
 });

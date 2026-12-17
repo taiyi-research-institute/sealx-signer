@@ -244,10 +244,14 @@ export default function ResetPin() {
                 <div className=' text-[#000]/36 text-[1.5625rem] leading-[2.5] font-nanum-pen absolute bottom-[32px]  w-full text-center'>Sign What You See</div>
                 <ConfirmDialog
                     open={weakConfirm}
-                    title='This PIN is easy to guess'
-                    description={`${pinAdviceLine || 'It is one of the first values an attacker tries.'} Wrong guesses are rate-limited, so a short PIN is normally fine — a guessable one is not. You can still keep it.`}
-                    confirmText='Use it anyway'
-                    cancelText='Choose a different PIN'
+                    title='Keep this PIN?'
+                    description={[
+                        pinAdviceLine || 'This PIN is one of the first values an attacker tries.',
+                        'You are changing the PIN that unlocks this wallet. A stronger one is worth the two extra seconds now.',
+                        'Keep it as it is, or go back and type a different one.',
+                    ].join('\n\n')}
+                    confirmText='Keep this PIN'
+                    cancelText='Try another'
                     destructive
                     onConfirm={acceptWeakPin}
                     onCancel={rejectWeakPin}

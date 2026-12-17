@@ -4,6 +4,7 @@ import { useSealXNavigate } from "../../hooks/useSealXNavigate"
 import { getSecurityStatus } from "@src/core/background"
 import AddressCardIcon from '@assets/svg/address-card.svg?react'
 import Button from "@src/components/button"
+import SecurityBanner from "@src/components/security-banner"
 import './styles.css'
 
 export const KeyManage = () => {
@@ -36,36 +37,27 @@ export const KeyManage = () => {
             </div>
 
             {needsUpgrade && (
-                <div
-                    role="status"
-                    className='key-upgrade-banner'
+                <SecurityBanner
+                    text='Security upgrade available — protect your key with a device-specific secret.'
+                    action='Review ›'
                     onClick={() => navigate('/security-upgrade')}
-                >
-                    <span>Security upgrade available — protect your key with a device-specific secret.</span>
-                    <strong>Review ›</strong>
-                </div>
+                />
             )}
 
             {needsBackup && (
-                <div
-                    role="status"
-                    className='key-upgrade-banner'
-                    onClick={() => navigate('/key-export')}
-                >
-                    <span>Your backup predates this key's protection — export a fresh copy and store it offline.</span>
-                    <strong>Export ›</strong>
-                </div>
+                <SecurityBanner
+                    text="Your backup predates this key's protection — export a fresh copy and store it offline."
+                    action='Export ›'
+                    onClick={() => navigate('/key-export', { state: { reason: 'reexport' } })}
+                />
             )}
 
             {needsPinChange && (
-                <div
-                    role="status"
-                    className='key-upgrade-banner'
+                <SecurityBanner
+                    text='Your PIN is easy to guess — a stronger one makes the wallet much harder to brute-force.'
+                    action='Change PIN ›'
                     onClick={() => navigate('/reset-pin', { state: { reason: 'weak-pin' } })}
-                >
-                    <span>Your PIN is easy to guess — changing it makes the wallet much harder to brute-force.</span>
-                    <strong>Change PIN ›</strong>
-                </div>
+                />
             )}
 
             <div className='key-pubkey-block'>

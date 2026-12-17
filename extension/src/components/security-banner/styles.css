@@ -1,0 +1,47 @@
+/* Shared look for every non-blocking security advisory (Home + Key Management).
+   Colours come from the same tokens the rest of the panel uses, so a new advisory cannot be born
+   looking different from the others. */
+.security-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    width: 100%;
+    margin-top: 0.75rem;
+    padding: 0.75rem 1rem;
+    border-radius: 12px;
+    border: 1px solid var(--sx-border);
+    background: var(--sx-brand-soft);
+    color: var(--sx-text);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.45;
+    text-align: left;
+    cursor: pointer;
+    transition: opacity 0.15s ease, border-color 0.15s ease;
+}
+
+.security-banner:hover {
+    border-color: var(--sx-focus);
+    opacity: 0.96;
+}
+
+.security-banner:focus-within {
+    outline: 2px solid var(--sx-focus);
+    outline-offset: 2px;
+}
+
+.security-banner-text {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* The action reuses the primary/secondary Button, only sized down to fit the banner line. */
+.security-banner-action {
+    flex: 0 0 auto;
+    min-height: 32px !important;
+    padding-left: 1rem !important;
+    padding-right: 1rem !important;
+    font-size: 0.8125rem !important;
+    white-space: nowrap;
+}

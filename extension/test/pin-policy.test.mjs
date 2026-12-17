@@ -164,7 +164,8 @@ test('a weak PIN asks once and can always be accepted', () => {
     ]) {
         assert.match(src, /evaluatePin\(value\)\.level === 'weak'/, `${name} must rate the PIN`);
         assert.match(src, /setWeakConfirm\(true\)/, `${name} must ask`);
-        assert.match(src, /confirmText='Use it anyway'/, `${name} must not block`);
+        assert.match(src, /confirmText='Keep (my PIN|this PIN)'/, `${name} must offer a keep`);
+        assert.match(src, /cancelText='(Change it|Try another)'/, `${name} must offer a different PIN`);
         assert.match(src, /import ConfirmDialog from '@src\/components\/confirm-dialog'/);
         // Accepting reaches the real action; cancelling must not.
         const accept = src.slice(src.indexOf('const acceptWeakPin'), src.indexOf('const rejectWeakPin'));
@@ -177,6 +178,16 @@ test('a weak PIN asks once and can always be accepted', () => {
         assert.equal(reject.includes(action), false, `${name}: cancelling must not reach ${action}`);
         assert.equal(relay.test(reject), false, `${name}: cancelling must not reach ${relay}`);
     }
+});
+
+test('the confirmation dialog is portalled to the body, not left inside the page transition', () => {
+    // The panel's page transition wraps the route in a CSS transform, which makes `position: fixed`
+    // resolve against that ancestor. Without the portal the dialog centred inside the transition box
+    // instead of the viewport — the "wrong position" the PIN prompt shipped with.
+    const DIALOG = read('../src/components/confirm-dialog/index.tsx');
+    assert.match(DIALOG, /import \{ createPortal \} from 'react-dom'/);
+    assert.match(DIALOG, /createPortal\(dialog, document\.body\)/);
+    assert.match(DIALOG, /typeof document === 'undefined'/, 'guarded for non-browser contexts');
 });
 
 test('the screens tell the user the PIN was truncated instead of mangling it silently', () => {
