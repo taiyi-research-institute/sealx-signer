@@ -80,6 +80,12 @@ across four places, which is what makes the task sign **and** render **and** loc
 template does not carry a computed keccak `salt`. Authoring a real salted template is the
 site-authoring job and is not required to exercise bind/sign.
 
+**Addresses must be all-lowercase (or a *correct* EIP-55 checksum) and exactly 42 chars.** A
+`address`-typed value that is not a valid address (e.g. a mixed-case string with the wrong
+checksum) is treated as an **ENS name** by `signTypedData`; with no provider that throws
+`UNSUPPORTED_OPERATION: cannot resolve ENS names without a provider`. All-lowercase needs no
+checksum, so it can never trip that — use it in fixtures.
+
 ## Troubleshooting
 
 - **"SealX extension not detected"** — the extension isn't loaded, or the page is on `file://`.

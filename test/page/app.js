@@ -64,7 +64,11 @@
     name: 'SealX Test DApp',
     version: '1',
     chainId: 1,
-    verifyingContract: '0xdAC17F958D2ee523a2206206994597C13D831ec7',
+    // Addresses are written LOWERCASE on purpose. `signTypedData` rejects a mixed-case address
+    // whose EIP-55 checksum is wrong by treating it as an ENS name and trying to resolve it
+    // (with no provider that throws UNSUPPORTED_OPERATION: "cannot resolve ENS names …").
+    // All-lowercase is always a valid address and needs no checksum, so it cannot trip that.
+    verifyingContract: '0xdac17f958d2ee523a2206206994597c13d831ec7',
     salt: '',
   };
   const TYPES = {
@@ -103,12 +107,12 @@
         message: {
           taskId,
           command: 'transfer',
-          from: '0x71C765df7C2F7bF0F61F6d9C1d5d5c9a3b2f1e0d9',
-          to: '0x89a4238c1aB4c9d8f6e2f1a0c3b5d7e9f2a1c3b5',
+          from: '0x71c765df7c2f7bf0f61f6d9c1d5d5c9a3b2f1e0d',
+          to: '0x89a4238c1ab4c9d8f6e2f1a0c3b5d7e9f2a1c3b5',
           amount: '50000.00',
           token: 'USDT',
           network: 'Ethereum Mainnet',
-          contract: '0xdAC17F958D2ee523a2206206994597C13D831ec7',
+          contract: '0xdac17f958d2ee523a2206206994597c13d831ec7',
         },
         layout: { keysMapStr: JSON.stringify(KEYMAP), template: '' },
       },
@@ -122,7 +126,7 @@
   const LOCATABLE = [
     ['command', 'transfer'],
     ['taskId', 'TRX-…'],
-    ['from', '0x71C7…f1e0d9'],
+    ['from', '0x71c7…f1e0d'],
     ['to', '0x89a4…c3b5'],
     ['amount', '50000.00'],
     ['token', 'USDT'],
