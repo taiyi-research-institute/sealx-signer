@@ -7,8 +7,7 @@ import Warning from '@assets/svg/warning.svg?react'
 import CloseEye from '@assets/svg/close-eye.svg?react'
 import OpenEye from '@assets/svg/open-eye.svg?react'
 import { useRequestContext } from "@src/hooks/useRequestContextHook"
-import type { SealxSession } from "sealx-core"
-import { decodeSessionPrivateKey, encodeSession } from "@src/core/utils/helper"
+import { decodeSessionPrivateKey } from "@src/core/utils/helper"
 import { encodeBackupV2 } from "@src/entries/background/utils/backup-v2"
 import { hashPinLegacy, pkHex, recordSecurityPrompt } from "@src/core/background"
 import copy from 'copy-text-to-clipboard'
@@ -265,11 +264,13 @@ export const KeyExport = () => {
                 return
             }
 
-            // The envelope password is `encodeSession(hashPinLegacy(pw), {})` — the same
-            // install-independent material every existing backup is keyed with. `hashPin` mixes in the
-            // per-install pepper and would make this file un-openable after a reinstall; the pepper
-            // never enters the backup. The empty session is just the string form the KDF expects.
-            const envelopeKey = await encodeSession(hashPinLegacy(recoveryPassword), {} as SealxSession)
+            // The envelope password is the RAW install-independent hash `hashPinLegacy(pw)` — exactly
+            // what the import path supplies as its first candidate (`hashPinLegacy(tpPin)`). It must
+            // NOT be wrapped: `encodeSession` returns a hex(JSON({salt,iv,encrypted})) blob, so keying
+            // the file with that blob would make every import (which derives the key from the raw
+            // hash) fail with "wrong password". `hashPin` mixes in the per-install pepper and would
+            // make this file un-openable after a reinstall; the pepper never enters the backup.
+            const envelopeKey = hashPinLegacy(recoveryPassword)
             const encoded = await encodeBackupV2({
                 privateKey,
                 address: session!.address,

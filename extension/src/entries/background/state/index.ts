@@ -679,10 +679,23 @@ export const migratePrivateKey = async (pin: string, oldPin: string): Promise<Mi
             await markProtectionUpgraded()
             return 'current'
         }
-        if (newId === legacyId) return 'none'
+        // Every branch below that finds NO live record under the supplied materials is a PIN MISS
+        // and MUST be charged. Otherwise KEY_MIGRATE is an unthrottled oracle: a wrong guess simply
+        // addresses no row and returned 'none' without ever incrementing the throttle. Since the
+        // LEGACY_PEPPER is a public constant, an attacker can compute legacyId for any guess and
+        // distinguish 'none' (miss) from 'failed'/'migrated' (hit) for free. Charging here means
+        // each guess costs one attempt, exactly like getPrivateKey/getAddressByPin.
+        if (newId === legacyId) {
+            // The two materials address one id — nothing distinct to migrate; also a miss.
+            await recordPinFailure()
+            return 'none'
+        }
 
         const legacy = await db.getItem<PrivateKeyStoreRecord>(legacyId)
-        if (!legacy || legacy.retired) return 'none' // no live record under either id
+        if (!legacy || legacy.retired) {
+            await recordPinFailure() // no live record under the supplied materials
+            return 'none'
+        }
 
         // Decrypt with the LEGACY material (the record was written under it). A failure here is a
         // wrong PIN, so it is counted — exactly once per call, never per candidate.
@@ -964,11 +977,14 @@ export const seedProtectionDetection = async (opts: {
  * — logging in again must not reset it.
  */
 export const recordPinPolicyAssessment = async (opts: {
-    level: 'weak' | 'fair'
+    level: 'weak' | 'fair' | 'strong'
     reasons?: string[]
     acknowledged?: boolean
 }): Promise<void> => {
-    const level = opts?.level === 'weak' ? 'weak' : 'fair'
+    // 'strong' is persisted, not skipped: it OVERWRITES a prior weak/fair verdict so the advisory
+    // clears. (Previously a strong verdict was a no-op, which left a stored weak naging for up to
+    // the freshness window after the user changed their PIN to a strong one.)
+    const level = opts?.level === 'strong' ? 'strong' : (opts?.level === 'weak' ? 'weak' : 'fair')
     const reasons = Array.isArray(opts?.reasons)
         ? opts.reasons.filter((r) => typeof r === 'string').slice(0, 8)
         : []

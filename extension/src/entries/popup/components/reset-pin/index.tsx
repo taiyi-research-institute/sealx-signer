@@ -137,9 +137,8 @@ export default function ResetPin() {
             // user has already seen the reason in the dialog, so a knowingly-weak PIN gets the quiet
             // badge instead of the Home interrupt on the very next login.
             const assessment = evaluatePin(value)
-            if (assessment.level !== 'strong') {
-                reportPinPolicy({ level: assessment.level, reasons: assessment.reasons, acknowledged }).catch(() => {})
-            }
+            // Report every level, 'strong' included — a strong verdict CLEARS a stored weak rating.
+            reportPinPolicy({ level: assessment.level, reasons: assessment.reasons, acknowledged }).catch(() => {})
             // 自动登录
             navigate('/', { replace: true })
             setAddress(res)

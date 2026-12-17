@@ -89,15 +89,19 @@ test('the assessment RPC is panel-only and carries no PIN value', () => {
     // Only the verdict travels: level + reason codes, never the PIN or its material.
     assert.doesNotMatch(body, /\b(value|userPin|rawPin|legacyPin)\b/, 'the PIN value is never sent');
     assert.doesNotMatch(body, /hashPin|material/i, 'the SW is told about the PIN, not given it');
-    // 'strong' must not write a record (that is how a changed-to-strong PIN clears the advisory).
-    assert.match(body, /level === 'strong'\) return true/);
+    // 'strong' must be ACCEPTED and recorded: it OVERWRITES a prior weak/fair verdict, which is how
+    // a PIN the user strengthened stops naging. It must NOT early-return (a no-op left a stale weak
+    // advisory showing for up to the freshness window).
+    assert.doesNotMatch(body, /level === 'strong'\) return true/, 'strong must not be skipped');
+    assert.match(body, /recordPinPolicyAssessment\(/);
     assert.match(body, /Invalid PIN level/);
 });
 
 test('the panel reports the verdict only after a real success', () => {
     for (const [name, src] of [['login', LOGIN], ['reset-pin', RESET]]) {
         assert.match(src, /const assessment = evaluatePin\(value\)/, `${name} must rate the PIN`);
-        assert.match(src, /if \(assessment\.level !== 'strong'\)/, `${name} skips a strong PIN`);
+        // Every level is reported, 'strong' included: a strong verdict is how a stored weak clears.
+        assert.doesNotMatch(src, /assessment\.level !== 'strong'/, `${name} must not skip a strong PIN`);
         assert.match(
             src,
             /reportPinPolicy\(\{ level: assessment\.level, reasons: assessment\.reasons/,
@@ -136,7 +140,8 @@ test('Home and Key Management offer the PIN change in place, through the SAME ba
     const BANNER = read('../src/components/security-banner/index.tsx');
     // Home no longer redirects: it renders the advisory in place and only navigates when clicked.
     assert.match(HOME, /if \(status\.needsPinChange\)[\s\S]{0,300}to: '\/reset-pin'/);
-    assert.match(HOME, /recordSecurityPrompt\(advisory\.kind\)/);
+    // Counted when the banner is SHOWN (not only on click), so ignoring it still advances the cap.
+    assert.match(HOME, /recordSecurityPrompt\(adv\.kind\)/);
     assert.match(HOME, /<SecurityBanner/);
     // Ordered last: the other two are about the key's protection, this one about the user's choice.
     assert.ok(

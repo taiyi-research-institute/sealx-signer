@@ -157,11 +157,14 @@ test('rejects non-object input without throwing', () => {
   }
 });
 
-test('class/style/title and table spans survive, data-* stays enabled for field locate', () => {
+test('style/title and table spans survive, data-* stays enabled for field locate', () => {
   const attrs = lower(ALLOWED_ATTR);
-  for (const needed of ['class', 'style', 'title', 'colspan', 'rowspan']) {
+  for (const needed of ['style', 'title', 'colspan', 'rowspan']) {
     assert.ok(attrs.includes(needed), `${needed} should be kept`);
   }
+  // `class` must NOT survive: the panel ships utility CSS (.fixed/.z-50), so an allow-listed class
+  // would let site markup bind a position:fixed overlay without any inline position property.
+  assert.ok(!attrs.includes('class'), 'class must not be allowed — it can reach the panel utilities');
   assert.equal(PANEL_SANITIZE_CONFIG.ALLOW_DATA_ATTR, true);
   // data-key is what task-render's click-to-locate reads from the layout.
   assert.match(TASK_RENDER, /data-key/);
@@ -200,6 +203,15 @@ test('strips subresource and legacy-execution CSS values', () => {
   assert.equal(sanitizeInlineStyle('color: red; background-image: url(data:image/png;base64,AA)'), 'color: red');
   assert.equal(sanitizeInlineStyle('width: expression(document.body.clientWidth)'), '');
   assert.equal(sanitizeInlineStyle('behavior: url(#x)'), '');
+});
+
+test('strips CSS-escape-obfuscated forbidden tokens (backslash is never legitimate site CSS)', () => {
+  // `\75 rl(...)` is `url(...)` after the CSS parser decodes the escape — no literal `url(` substring.
+  assert.equal(sanitizeInlineStyle('background: \\75 rl(https://evil.example/ping.png)'), '');
+  assert.equal(sanitizeInlineStyle('color: red; background: \\75 rl(https://evil/x)'), 'color: red');
+  // Same trick against the other tokens.
+  assert.equal(sanitizeInlineStyle('width: exp\\72 ession(alert(1))'), '');
+  assert.equal(sanitizeInlineStyle('behavior: \\40 import "x"'), '');
 });
 
 test('strips vendor-prefixed properties and !important', () => {

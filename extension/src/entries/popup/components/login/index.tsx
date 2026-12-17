@@ -186,9 +186,10 @@ export default function Login() {
             // the PIN itself never leaves the panel. Best-effort: a failed report must not fail the
             // login, and 'strong' is a no-op on the SW side.
             const assessment = evaluatePin(value);
-            if (assessment.level !== 'strong') {
-              reportPinPolicy({ level: assessment.level, reasons: assessment.reasons }).catch(() => {});
-            }
+            // Report EVERY level, 'strong' included: a strong verdict must reach the SW so it can
+            // CLEAR a stored weak/fair rating. Skipping strong left a PIN the user later strengthened
+            // naging "your PIN is weak" for up to the 120-day freshness window.
+            reportPinPolicy({ level: assessment.level, reasons: assessment.reasons }).catch(() => {});
             // login() strips authSecret at the source (core/background); res is secret-free.
             setSession(res);
             messager.session = res;

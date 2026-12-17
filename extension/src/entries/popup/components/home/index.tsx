@@ -37,8 +37,16 @@ const Home: React.FC = () => {
       try {
         const status = await getSecurityStatus();
         if (cancelled) return;
+        // Count the advisory when it is SHOWN, not when it is clicked. Counting only on click meant a
+        // user who ignored the banner never incremented the soft cap and saw the same banner on every
+        // Home visit forever — the "≤3 then badge-only" promise never fired. The click is a separate
+        // "engaged" signal (openAdvisory navigates).
+        const show = (adv: Advisory) => {
+          setAdvisory(adv);
+          recordSecurityPrompt(adv.kind).catch(() => {});
+        };
         if (status.needsUpgrade) {
-          setAdvisory({
+          show({
             text: 'Security upgrade available — protect your key with a device-specific secret.',
             action: 'Review ›',
             to: '/security-upgrade',
@@ -47,7 +55,7 @@ const Home: React.FC = () => {
           return;
         }
         if (status.needsReexport) {
-          setAdvisory({
+          show({
             text: "Your backup predates this key's protection — export a fresh copy and store it offline.",
             action: 'Export ›',
             to: '/key-export',
@@ -59,7 +67,7 @@ const Home: React.FC = () => {
         // Last of the three: the PIN advisory is the only one about a choice the user made before
         // this build existed, and the other two are about the key's protection rather than the PIN's.
         if (status.needsPinChange) {
-          setAdvisory({
+          show({
             text: 'Your PIN is easy to guess — a stronger one makes the wallet much harder to brute-force.',
             action: 'Change PIN ›',
             to: '/reset-pin',
@@ -74,10 +82,9 @@ const Home: React.FC = () => {
     return () => { cancelled = true; };
   }, [address, session]);
 
-  const openAdvisory = useCallback(async () => {
+  const openAdvisory = useCallback(() => {
     if (!advisory) return;
-    // Counting is best-effort: opening the screen is what matters, not the bookkeeping.
-    recordSecurityPrompt(advisory.kind).catch(() => {});
+    // Counting already happened when the banner was shown (above); this only routes the user.
     navigate(advisory.to, advisory.state ? { state: advisory.state } : undefined);
   }, [advisory, navigate]);
 

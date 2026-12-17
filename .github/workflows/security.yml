@@ -146,6 +146,14 @@ jobs:
         with:
           version: '10'
 
+      # The job installs `extension/` with `npm ci` (above), but `pnpm run build:packages` needs the
+      # ROOT pnpm workspace installed: each package's `build` is `rollup -c`, and with no workspace
+      # install there is no rollup binary and no per-package node_modules, so the recursive build
+      # fails (and the tests' bare `sealx-*` imports then cannot resolve).
+      - name: Install workspace (pnpm, from committed lockfile)
+        working-directory: .
+        run: pnpm install --frozen-lockfile
+
       - name: Build workspace packages
         working-directory: .
         run: pnpm run build:packages

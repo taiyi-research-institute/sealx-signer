@@ -543,9 +543,10 @@ messager.on(SealxTopic.RECORD_PIN_POLICY, async (request: SealxRequest<{
     if (!isPanelOrigin(request)) {
         throw new Error('Request rejected: PIN assessment is panel-only.')
     }
-    // 'strong' is simply "nothing to record" — a fresh login with a strong PIN should not write a row.
-    if (request.payload?.level === 'strong') return true
-    if (request.payload?.level !== 'weak' && request.payload?.level !== 'fair') {
+    // Every level is recorded, 'strong' included: a strong verdict OVERWRITES a stored weak/fair one,
+    // and decidePinAdvisory treats 'strong' as "nothing to show" — so that is how a PIN the user
+    // strengthened stops naging. (A fresh strong login writing a 'strong' row is harmless.)
+    if (request.payload?.level !== 'weak' && request.payload?.level !== 'fair' && request.payload?.level !== 'strong') {
         throw new Error('Invalid PIN level')
     }
     await recordPinPolicyAssessment({

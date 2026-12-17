@@ -51,9 +51,15 @@ export const ALLOWED_TAGS = Object.freeze([
  * Attribute allowlist: no href/action/formaction/srcdoc/poster/xlink:href, no event handlers,
  * and no `id` (see config note). `src`/`alt` exist solely for <img>; the hook removes `src` from
  * any other element and rejects non-conforming image URLs.
+ *
+ * `class` is deliberately NOT allowed. Site markup is injected into the PANEL's document, which
+ * ships its own utility CSS (the built main-*.css contains `.fixed{position:fixed}` and `.z-50`),
+ * so an allow-listed `class` would let hostile markup reference the panel's own utilities and bind
+ * a `position:fixed` full-viewport overlay WITHOUT setting any inline position — the one construct
+ * this policy exists to prevent. Inline `style` remains (cosmetic only, filtered below).
  */
 export const ALLOWED_ATTR = Object.freeze([
-    'class', 'style', 'title', 'dir', 'lang',
+    'style', 'title', 'dir', 'lang',
     'colspan', 'rowspan', 'headers', 'scope', 'align', 'valign', 'width', 'height',
     'datetime', 'summary', 'abbr', 'start', 'reversed', 'nowrap', 'border', 'cellpadding', 'cellspacing',
     'src', 'alt',
@@ -128,6 +134,16 @@ export const sanitizeInlineStyle = (styleValue) => {
         if (!ALLOWED_STYLE_PROPS.has(property)) continue;
         const lowerValue = value.toLowerCase();
         if (FORBIDDEN_CSS_TOKENS.some((token) => lowerValue.includes(token))) continue;
+        // A backslash can CSS-escape a forbidden token past the check above: `\75 rl(...)` decodes to
+        // `url(...)` at parse time but contains no literal `url(`. Site markup has no legitimate need
+        // for CSS escapes, so any backslash disqualifies the declaration outright (also blocks
+        // `@me\64 ia`, `exp\72 ession`, and the like).
+        if (value.includes('\\')) continue;
+        // A backslash can CSS-escape a forbidden token past the check above: `\75 rl(...)` decodes to
+        // `url(...)` at parse time but contains no literal `url(`. Site markup has no legitimate need
+        // for CSS escapes, so any backslash disqualifies the declaration outright (also blocks
+        // `@me\64 ia`, `exp\72 ession`, and the like).
+        if (value.includes('\\')) continue;
         // `!important` lets site CSS outvote the panel's own stylesheet — drop it.
         if (lowerValue.includes('!important')) continue;
         // Comments can smuggle tokens past naive parsers.

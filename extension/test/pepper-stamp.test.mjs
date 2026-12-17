@@ -76,7 +76,10 @@ test('only the security-upgrade screen runs the pepper migration', () => {
 test('the v2 bundle key stays install-independent (the pepper never enters the file)', () => {
     // `hashPin` mixes in the per-install pepper, which would make the file un-openable after a
     // reinstall or on another machine — the whole reason the envelope is keyed with `hashPinLegacy`.
-    assert.match(EXPORT, /encodeSession\(hashPinLegacy\(recoveryPassword\), /);
+    // It must be the RAW hash, not wrapped: the import path derives the key from `hashPinLegacy(tpPin)`
+    // directly, so an `encodeSession(...)` wrapper here would make every import fail as wrong-password.
+    assert.match(EXPORT, /envelopeKey = hashPinLegacy\(recoveryPassword\)/);
+    assert.doesNotMatch(EXPORT, /encodeSession\(hashPinLegacy\(recoveryPassword\)/);
     assert.doesNotMatch(EXPORT, /encodeSession\(await hashPin\(/);
     // And the key goes into the self-describing envelope, not the shared session template that still
     // carries sessionId/expire (which is now used ONLY by the legacy reader inside helper.ts).

@@ -200,6 +200,14 @@ test('KEY_MIGRATE is throttle-accounted (was an unthrottled PIN oracle)', () => 
   assert.match(migrate, /await assertPinNotLocked\(\)/);
   assert.match(migrate, /recordPinFailure\(\)/);
   assert.match(migrate, /recordPinSuccess\(\)/);
+  // The accounting must bite on the MISS path, not just the decrypt-failure path. A wrong guess
+  // addresses no row and exits through a `return 'none'`; if that branch is not charged, KEY_MIGRATE
+  // stays an unthrottled oracle (the LEGACY_PEPPER is public, so legacyId is attacker-computable).
+  assert.match(
+    migrate,
+    /recordPinFailure\(\)[\s\S]{0,120}return 'none'/,
+    "a 'none' (no live record under the supplied materials) return must be preceded by recordPinFailure()",
+  );
   // Must return the opaque status union, never the record (whose presence reveals "right PIN").
   assert.match(migrate, /Promise<MigrateStatus>/);
   assert.doesNotMatch(migrate, /Promise<PrivateKeyStoreRecord/);

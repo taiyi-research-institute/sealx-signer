@@ -74,18 +74,22 @@ jobs:
             exit 1
           fi
 
-      - uses: pnpm/action-setup@v4
-        with:
-          version: '10'
-
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'pnpm'
+          cache: 'npm'
+          # The extension is npm-managed (it has its own package-lock.json and is intentionally NOT
+          # a member of the root pnpm workspace). Point the npm cache at that lockfile.
+          cache-dependency-path: extension/package-lock.json
 
       - name: Install dependencies
         working-directory: extension
-        run: pnpm install --frozen-lockfile
+        # MUST be npm ci against the extension's own lockfile. `pnpm install` run from inside
+        # `extension/` walks up to the root pnpm-workspace.yaml and installs the ROOT workspace
+        # instead — leaving this directory with no node_modules, so the build below cannot resolve
+        # react/vite/ethers. (The packages/* dist is not needed here: vite aliases sealx-* to their
+        # `src`, so the extension builds from source without a package pre-build.)
+        run: npm ci --no-audit --no-fund
 
       - name: Build extension
         working-directory: extension
@@ -93,7 +97,7 @@ jobs:
         # is no VITE_SEALX_KEY / VITE_SEALX_KEY_VERSION / VITE_LEGACY_SEALX_KEY to inject at build
         # time. The historical public pepper stays compiled in as a locator only (records written
         # under it are found + migrated + tombstoned on next unlock). Nothing to configure here.
-        run: pnpm run build
+        run: npm run build
 
       - name: Verify built manifest version
         working-directory: extension
