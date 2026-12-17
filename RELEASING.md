@@ -54,6 +54,22 @@ pnpm --filter sealx-sdk pack --pack-destination /tmp   # inspect the packed mani
 - Provenance uses GitHub OIDC (`id-token: write` already set in the workflow) — no token
   needed for that path, and it works only inside CI.
 
+### Setting / rotating secrets from a local `.env` (recommended)
+
+Don't paste tokens into `gh secret set --body` (they land in shell history). Instead keep them
+in a **local, git-ignored** `.env` and let the script push them:
+
+```bash
+cp .env.example .env      # one-time: fill it in (it is git-ignored, mode 600)
+npm run secrets:set       # reads .env → runs `gh secret set <NAME>` per key, value via STDIN
+npm run secrets:set -- --dry-run   # preview without writing
+```
+
+`scripts/set-github-secrets.mjs` pipes each value on **stdin**, so the token never appears in
+argv, `ps`, history, or a log — it prints only the name and length. It reads `.env` (root) and
+`scripts/.cws-credentials.env` (written by `setup-cws-oauth.mjs`); missing keys are skipped. To
+rotate: edit `.env`, re-run `npm run secrets:set`, then update the date in `ci-tokens.json`.
+
 ### Token expiry (so a release never dies at the wrong time)
 
 Every CI credential and its expiry/review date is recorded in **`scripts/ci-tokens.json`**.
@@ -68,7 +84,7 @@ Two guards read it:
 When you rotate a token:
 
 1. Create the new token at the provider (npm → Access Tokens → *Automation*, if publishing).
-2. Replace the GitHub secret: `gh secret set CREGIS_KIT_NPM_TOKEN` (or the web UI).
+2. Put it in `.env` and push it: edit `.env`, then `npm run secrets:set` (see above).
 3. **Update `scripts/ci-tokens.json`** — set `setOn` to today and `expiresOn` to the new date.
    Forgetting this step is exactly what the guard exists to catch, so don't skip it.
 4. Delete the old token at the provider.
