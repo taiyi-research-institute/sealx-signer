@@ -63,16 +63,19 @@ function defaultRandomBytes(n) {
 const defaultStorage = () => globalThis.chrome?.storage?.local
 
 /**
- * Read the install pepper, or '' if absent/invalid.
+ * Read the install pepper, or '' if it is absent or invalid (i.e. the key was read successfully but
+ * holds nothing usable).
+ *
+ * A storage FAILURE must NOT be reported as '' — pretending "no pepper" here is how a transient
+ * `chrome.storage.local.get` error turned into an overwrite: `ensureInstallPepper` treats '' as
+ * "absent" and mints a fresh pepper over the still-present old one, re-keying every record
+ * (id = SHA256(SHA256(pin + pepper))) and stranding the wallet with no recovery. So a thrown read
+ * PROPAGATES; only a successful read that lacks a valid pepper yields ''.
  * @param {{ get(key: string): Promise<Record<string, unknown>> }} [storage]
  */
 export async function readInstallPepper(storage = defaultStorage()) {
-    try {
-        const res = await storage.get(PEPPER_STORAGE_KEY)
-        return normalizePepper(res?.[PEPPER_STORAGE_KEY])
-    } catch {
-        return ''
-    }
+    const res = await storage.get(PEPPER_STORAGE_KEY)
+    return normalizePepper(res?.[PEPPER_STORAGE_KEY])
 }
 
 // Single-flight memo so concurrent callers (e.g. several hashPin calls on first use) generate
@@ -91,6 +94,8 @@ export function ensureInstallPepper(opts = {}) {
     _inflight = (async () => {
         const storage = opts.storage ?? defaultStorage()
         if (!storage) throw new Error('ensureInstallPepper: chrome.storage.local unavailable')
+        // A read error throws out of here (readInstallPepper no longer masks it): we generate a new
+        // pepper ONLY when the key is provably absent, never when the read merely failed.
         const existing = await readInstallPepper(storage)
         if (existing) return existing
         const pepper = createPepper(opts.randomBytes)

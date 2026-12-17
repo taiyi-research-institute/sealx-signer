@@ -1,6 +1,6 @@
 import type React from 'react';
 import { useCallback, useEffect, useMemo, useState, memo, useRef } from 'react';
-import { sanitizePanelHtml } from '../../utils/safe-html';
+import { sanitizePanelHtml, sanitizeTemplateHtml } from '../../utils/safe-html';
 import {
   convertToISOFormat,
   type SignContent,
@@ -188,7 +188,11 @@ export const DefaultTemplateRender = memo(
         template: templates[props.command] ?? '',
       });
       if (type === 'rendered') {
-        setSafeHtml(sanitizePanelHtml(output));
+        // Our OWN bundled template rendered with the site's values (sandbox type==='render'): the
+        // template string is a build-time constant, so its class-based layout and svg icons must
+        // survive — that is what sanitizeTemplateHtml allows and sanitizePanelHtml (site policy)
+        // would strip. See safe-html.js "trusted bundled templates".
+        setSafeHtml(sanitizeTemplateHtml(output));
         // 可以在这里更新 UI 或执行后续逻辑
       }
       if (type === 'error') {

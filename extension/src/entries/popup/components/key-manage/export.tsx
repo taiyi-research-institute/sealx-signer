@@ -377,7 +377,10 @@ export const KeyExport = () => {
                 try {
                     await new Promise(resolve => setTimeout(resolve, 3000)) // 确保mask显示
                     await googleDrive?.reauthorize()
-                    if (googleDrive?.checkTokenValidity()) {
+                    // `await`: checkTokenValidity returns a Promise, which is truthy even when it
+                    // resolves false — without this the branch always runs and the PIN modal opens
+                    // for an invalid token, surfacing later as an upload failure instead of auth.
+                    if (await googleDrive?.checkTokenValidity()) {
                         setGoogleDriveStatus('authenticated')
                         setShowPinModal(true)
                     }

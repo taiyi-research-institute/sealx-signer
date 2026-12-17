@@ -43,7 +43,7 @@ import { checkBindSession, checkSignSession } from './utils/bind-guard';
 import { createAuthStore } from './utils/auth-store';
 import { verifyRequestAuth } from './utils/verify-request-auth';
 import { createNonceStore } from './utils/nonce-store';
-import { isPanelOrigin } from './utils/panel-origin';
+import { isPanelOrigin, isPanelSender } from './utils/panel-origin';
 import { isTopicAllowed } from './utils/topic-acl';
 import {
     clampSessionTimeout,
@@ -403,10 +403,17 @@ chrome.runtime.onMessage.addListener((message: Record<string, unknown>, _sender)
         return true
     }
     if (message?.type === 'panel-process-queue') {
+        // State-mutating control message: only our own panel may drive the queue. A page can reach
+        // this listener through the content-script relay (it forwards any message), so an
+        // unauthenticated sender here could stall or clear another tab's queue.
+        if (!isPanelSender(_sender)) return false
         PanelManager.processNextInQueue()
         return true
     }
     if (message?.type === 'sealx-clear-session-private-key') {
+        // Only our panel may revoke a session; a page that could reach this (with attacker-chosen
+        // host/userId) would force-logout an arbitrary session.
+        if (!isPanelSender(_sender)) return false
         const host = typeof message.host === 'string' ? message.host : ''
         const userId = typeof message.userId === 'string' ? message.userId : ''
         if (host || userId) {
@@ -419,6 +426,8 @@ chrome.runtime.onMessage.addListener((message: Record<string, unknown>, _sender)
         return true
     }
     if (message?.type === 'panel-closing') {
+        // Only our panel may tear down its queue/cache on unload.
+        if (!isPanelSender(_sender)) return false
         // Side Panel 中 sender.tab 为 undefined，使用 processingTabId 清除队列
         const tabId = _sender.tab?.id ?? null
         if (tabId) {
@@ -671,12 +680,19 @@ messager.on(SealxTopic.IMPORT_KEY, async (request: SealxRequest<{
         throw new Error('PIN code error')
     }
 
+    // Same recovery-password brute-force limiter as VERIFY_TEMP_CODE: this decode costs ~1.9M
+    // PBKDF2 rounds per wrong guess, and `checkPin` above is reset by a successful login — so
+    // without this an unlocked panel could brute-force the recovery password freely. `locked`
+    // throws before we spend the work.
+    await assertBundleNotLocked()
     const decoded = await decodeBackupWithMaterials(
         // Same order as VERIFY_TEMP_CODE: install-independent (legacy-pepper) material first.
         [request.payload.tpPinLegacy, request.payload.tpPin],
         request.payload.ecSession,
     )
     if (decoded.ok) {
+        // A success clears the accumulated failures for this bundle.
+        await recordBundleSuccess()
         // Note: the backup's own address is deliberately NOT used. `initializeSealx` derives the
         // record id from THIS verified PIN, and the panel shows the address the pin resolves to —
         // so a crafted payload address could never redirect where the key lands.
@@ -692,6 +708,9 @@ messager.on(SealxTopic.IMPORT_KEY, async (request: SealxRequest<{
         // `format` is informational: v1 = "the file did not declare its wallet", never a redirect.
         return { address: res.address, format: decoded.format }
     }
+    // Charge the throttle only when the recovery password is actually in question (a damaged or
+    // foreign-format file never derived a key, so it must not spend the user's attempt budget).
+    if (decoded.code === 'wrong-password') await recordBundleFailure()
     throw new Error('Import key failed')
 })
 
@@ -769,9 +788,10 @@ messager.on(SealxTopic.VERIFY_TEMP_CODE, async (request: SealxRequest<{
     }
     // Charge the throttle ONLY when the recovery password is actually in question. A structurally
     // broken or foreign-format file never derived a key, so it must not spend the user's attempt
-    // budget; the panel is told the real code instead of a blanket "wrong password". (AES-GCM cannot
-    // separate a wrong password from ciphertext/header tampering, so a damaged-but-well-formed v2
-    // file lands on 'wrong-password' here — the honest, bounded answer.)
+    // budget; the panel is told the real code instead of a blanket "wrong password". (A v2 file
+    // carries a whole-file integrity checksum, so a byte-flip or truncation is reported as
+    // 'corrupted' BEFORE any PBKDF2; only ciphertext/header tampering that also re-matches the
+    // checksum reaches GCM and lands on 'wrong-password' — the one genuinely ambiguous case.)
     if (decoded.code === 'wrong-password') await recordBundleFailure()
     return { ok: false, code: decoded.code }
 })

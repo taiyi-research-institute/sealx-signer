@@ -86,6 +86,63 @@ export const PANEL_SANITIZE_CONFIG = Object.freeze({
     ALLOWED_URI_REGEXP: /^https:/i,
 });
 
+// ---- trusted bundled templates ----
+//
+// task-render.tsx has TWO markup sinks, and only ONE is attacker-reachable:
+//   * DefaultTemplateRender renders `layoutRender(bundledTemplate, context)` in the sandbox
+//     (sandbox/App.tsx: `type === 'render'`) — the template is our own build-time string, the
+//     values are the site's. It needs `class` (the whole layout is class-based) and `svg` (the
+//     clock/check/vault icons), so the site allowlist above would flatten it into unstyled text.
+//   * OutsideTemplateRender renders `parseSignContent(signContent).render` — derived from the
+//     site's OWN `signContent.layout.template` (packages/sealx-core/src/utils/eip712-helper.ts:138).
+//     That is the attacker-controlled sink and keeps the strict site policy, unchanged.
+//
+// The relaxed allowlist below is therefore FOR OUR OWN TEMPLATES ONLY. The build-time template
+// string supplies the ENTIRE structure — element names, `class` names, `id`s, `xlink:href`s and all
+// — while the site's values are interpolated as escaped TEXT (lodash `<%= %>`, see
+// task/task-render.tsx + sandbox/App.tsx), so no attacker markup reaches this path. `class`/`id`
+// are safe HERE (the overlay construct the strict policy denies — `class="fixed"` on ATTACKER
+// markup — cannot arise, because attacker markup never reaches this config). The SVG sub-language
+// (shapes + `id`/`xlink:href`/`mask`/`pattern` fragment refs) is needed to keep the icons from being
+// flattened, and it too is fixed by the template, not by site data. Event handlers, `<script>`,
+// `<a>` and `<form>` stay banned on both configs (they are not in these lists).
+export const TEMPLATE_ALLOWED_TAGS = Object.freeze([
+    ...ALLOWED_TAGS,
+    'svg', 'g', 'path', 'circle', 'rect', 'line', 'polyline', 'polygon', 'ellipse',
+    'defs', 'title', 'symbol', 'use', 'mask', 'pattern', 'image',
+    'clipPath', 'linearGradient', 'radialGradient', 'stop',
+]);
+export const TEMPLATE_ALLOWED_ATTR = Object.freeze([
+    ...ALLOWED_ATTR,
+    'class', 'id',
+    'xmlns', 'xmlns:xlink', 'xlink:href', 'href', 'viewBox', 'viewbox', 'preserveAspectRatio',
+    'fill', 'fill-rule', 'fill-opacity', 'clip-rule', 'stroke', 'stroke-width', 'stroke-linecap',
+    'stroke-linejoin', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-opacity', 'stroke-miterlimit',
+    'opacity', 'transform', 'd', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'rx', 'ry', 'cx', 'cy', 'r',
+    'points', 'width', 'height', 'mask', 'clip-path',
+    'gradientUnits', 'gradientTransform', 'patternUnits', 'patternContentUnits', 'patternTransform',
+    'offset', 'stop-color', 'stop-opacity',
+]);
+
+/**
+ * DOMPurify config for markup built from OUR OWN bundled templates.
+ * `class`/`id`/`svg` are allowed (they are the templates' layout and icons); the two safety teeth
+ * that DO survive are (1) no event handlers and no script-capable element (neither list contains
+ * them) and (2) KEEP_CONTENT off. Inline `style` is still filtered by the shared cosmetic hook.
+ *
+ * No ALLOWED_URI_REGEXP override here: the SVG references are SAME-DOCUMENT fragments
+ * (`fill="url(#mask)"`, `xlink:href="#id"`) and an https-only gate would strip them. These URIs are
+ * build-time template constants, never attacker input, so DOMPurify's default scheme gate suffices.
+ */
+export const TEMPLATE_SANITIZE_CONFIG = Object.freeze({
+    ALLOWED_TAGS: [...TEMPLATE_ALLOWED_TAGS],
+    ALLOWED_ATTR: [...TEMPLATE_ALLOWED_ATTR],
+    ALLOW_DATA_ATTR: true,
+    ALLOW_ARIA_ATTR: true,
+    KEEP_CONTENT: false,
+    ALLOW_UNKNOWN_PROTOCOLS: false,
+});
+
 /**
  * Inline CSS properties a site may use. Cosmetic only: nothing that can remove an element from
  * flow (position/inset/z-index/transform/float), hide content (display/visibility/opacity),
@@ -134,11 +191,6 @@ export const sanitizeInlineStyle = (styleValue) => {
         if (!ALLOWED_STYLE_PROPS.has(property)) continue;
         const lowerValue = value.toLowerCase();
         if (FORBIDDEN_CSS_TOKENS.some((token) => lowerValue.includes(token))) continue;
-        // A backslash can CSS-escape a forbidden token past the check above: `\75 rl(...)` decodes to
-        // `url(...)` at parse time but contains no literal `url(`. Site markup has no legitimate need
-        // for CSS escapes, so any backslash disqualifies the declaration outright (also blocks
-        // `@me\64 ia`, `exp\72 ession`, and the like).
-        if (value.includes('\\')) continue;
         // A backslash can CSS-escape a forbidden token past the check above: `\75 rl(...)` decodes to
         // `url(...)` at parse time but contains no literal `url(`. Site markup has no legitimate need
         // for CSS escapes, so any backslash disqualifies the declaration outright (also blocks
@@ -261,4 +313,18 @@ export const sanitizePanelHtml = (html) => {
     if (typeof html !== 'string' || html === '') return '';
     installHooks(DOMPurify);
     return DOMPurify.sanitize(html, PANEL_SANITIZE_CONFIG);
+};
+
+/**
+ * Sanitize markup produced from OUR OWN bundled templates (their class-based layout and <svg> icons
+ * must survive; see the "trusted bundled templates" note above). Use this ONLY for the
+ * DefaultTemplateRender path, whose template string is a build-time constant. Site-derived markup
+ * goes through {@link sanitizePanelHtml} instead.
+ * @param {unknown} html
+ * @returns {string}
+ */
+export const sanitizeTemplateHtml = (html) => {
+    if (typeof html !== 'string' || html === '') return '';
+    installHooks(DOMPurify);
+    return DOMPurify.sanitize(html, TEMPLATE_SANITIZE_CONFIG);
 };

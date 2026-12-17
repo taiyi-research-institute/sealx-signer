@@ -43,15 +43,9 @@ L2: record.encrypted = AES-GCM(PBKDF2(M, k), JSON(inner))
 
 代码**已自助兼容**：写入走 v2，读取按 `kdfVersion` 分派，v1 透明可解并自动迁移。**无需配置即可发布。**
 
-可选「构建期强制 secret」（默认关闭，在 `extension/vite-config/base.ts`）：
-
-```bash
-SEALX_REQUIRE_SECRETS=1 \
-VITE_SEALX_KEY=<ci secret> \
-pnpm --dir extension build
-```
-
-开启后缺 secret 直接构建失败，保证源码中 `LEGACY_*` 回退值绝不进入生产；未开启则保持现状。
+（此处原有一节「构建期强制 secret」`SEALX_REQUIRE_SECRETS=1 VITE_SEALX_KEY=…`，介绍的是**已废弃**的
+构建期 pepper 强制机制。该机制连同 `VITE_SEALX_KEY` / `VITE_SEALX_KEY_VERSION` / `VITE_LEGACY_SEALX_KEY`
+一并删除——pepper 改为每安装随机生成，构建与 CI 不再需要任何 secret 配置。）
 
 ## 验证（已执行）
 

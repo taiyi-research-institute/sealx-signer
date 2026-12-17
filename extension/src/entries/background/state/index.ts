@@ -970,11 +970,12 @@ export const seedProtectionDetection = async (opts: {
  * Record what the PANEL thought of the PIN it just unlocked with.
  *
  * The SW never receives a raw PIN, so it cannot rate one — the panel rates it during a successful
- * unlock and reports the verdict here. Only weak/fair are accepted (a 'strong' verdict is a no-op).
- * `acknowledged` is set when the user has already been shown the reason and chose to keep the PIN
- * (the creation/reset dialog): the counter is parked at the cap so a knowingly-weak PIN gets the
- * quiet badge-only treatment instead of being re-nagged. Otherwise an existing counter is preserved
- * — logging in again must not reset it.
+ * unlock and reports the verdict here. ALL THREE levels are persisted, 'strong' included: a strong
+ * verdict OVERWRITES a prior weak/fair one so the advisory clears (a fresh strong login writing a
+ * 'strong' row is harmless). `acknowledged` is set when the user has already been shown the reason
+ * and chose to keep the PIN (the creation/reset dialog): the counter is parked at the cap so a
+ * knowingly-weak PIN gets the quiet badge-only treatment instead of being re-nagged. Otherwise an
+ * existing counter is preserved — logging in again must not reset it.
  */
 export const recordPinPolicyAssessment = async (opts: {
     level: 'weak' | 'fair' | 'strong'
@@ -984,7 +985,10 @@ export const recordPinPolicyAssessment = async (opts: {
     // 'strong' is persisted, not skipped: it OVERWRITES a prior weak/fair verdict so the advisory
     // clears. (Previously a strong verdict was a no-op, which left a stored weak naging for up to
     // the freshness window after the user changed their PIN to a strong one.)
-    const level = opts?.level === 'strong' ? 'strong' : (opts?.level === 'weak' ? 'weak' : 'fair')
+    // An UNKNOWN level is ignored, not coerced to 'fair': silently storing 'fair' for a value the
+    // caller did not mean would arm a weak-PIN advisory out of garbage.
+    const level = opts?.level
+    if (level !== 'weak' && level !== 'fair' && level !== 'strong') return
     const reasons = Array.isArray(opts?.reasons)
         ? opts.reasons.filter((r) => typeof r === 'string').slice(0, 8)
         : []

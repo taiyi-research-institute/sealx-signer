@@ -92,8 +92,18 @@ const syncSignerSessionFromResponse = async (response?: {
     addBeforeSendHook: (hook: (request: SealxRequest) => SealxRequest) => () => void;
   }
 ).addBeforeSendHook((request: SealxRequest) => {
-  if (request.header.userId !== sealxSigner.account?.userId) {
-    request.header.userId = String(sealxSigner.account?.userId ?? '');
+  // Normalize BOTH sides to strings before comparing: `account.userId` is `string | number` (the
+  // DApp may pass `initSealx(123)`), while `request.header.userId` (SealxHeader) is a string. A raw
+  // `!==` across those types is always true for a numeric id, so the hook would reset the session on
+  // EVERY send and the wallet would report "not connected" for an app that did nothing wrong.
+  const accountUserId = sealxSigner.account?.userId;
+  if (accountUserId === undefined || accountUserId === null || accountUserId === '') {
+    // No bound account: leave the outgoing request untouched rather than stamping an empty userId
+    // and wiping a sessionId the caller legitimately set.
+    return request;
+  }
+  if (String(request.header.userId ?? '') !== String(accountUserId)) {
+    request.header.userId = String(accountUserId);
     request.header.sessionId = '';
   }
   return request;

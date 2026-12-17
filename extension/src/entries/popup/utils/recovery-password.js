@@ -67,6 +67,7 @@ export const RECOVERY_REASON_COPY = Object.freeze({
     predictable: 'Avoid common words related to wallets or passwords.',
     'leading-space': 'Remove the leading space — a copied password must not depend on invisible characters.',
     'trailing-space': 'Remove the trailing space — a copied password must not depend on invisible characters.',
+    'not-plain-ascii': 'Use plain ASCII only — an invisible, accented, or look-alike character cannot be re-typed exactly, which would make the backup un-openable.',
 })
 
 /** Count how many of the four character classes a value uses. */
@@ -161,6 +162,13 @@ export function evaluateRecoveryPassword(value) {
     // password can never be reset — reject rather than silently trim.
     if (/^\s/.test(raw)) reasons.push('leading-space')
     if (/\s$/.test(raw)) reasons.push('trailing-space')
+
+    // Anything outside printable ASCII (U+0020–U+007E): a non-breaking space, an accented/decomposed
+    // letter, or a Unicode look-alike (Cyrillic "а" for Latin "a"). The envelope key is derived from
+    // the EXACT string, so these must be refused, not NFC-normalized — normalizing would key the
+    // backup under a string the user can never reproduce. (This also subsumes a non-NFC value: every
+    // decomposed form needs a non-ASCII combining mark.)
+    if (/[^\x20-\x7e]/.test(raw)) reasons.push('not-plain-ascii')
 
     if (raw.length < MIN_RECOVERY_LENGTH) reasons.push('too-short')
 

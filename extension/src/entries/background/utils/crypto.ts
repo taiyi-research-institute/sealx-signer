@@ -9,9 +9,11 @@ import { recordIdFromMaterial } from "./record-identity";
 // KDF versioning / hardening (see decode/encode below).
 //
 // The password fed to PBKDF2 is the *pin material* passed in (popup sends
-// `hashPin(pin) = SHA256(pin + SEALX_KEY)`). Changing KDF strength does NOT change
-// that material, so the storage key `id = SHA256(material)` and every decryption
-// input stay identical across versions — only the PBKDF2 work factor changes.
+// `hashPin(pin) = SHA256(pin + pepper)`, where pepper is the PER-INSTALL random
+// pepper from install-pepper.js — the old build-time `SEALX_KEY` no longer exists).
+// Changing KDF strength does NOT change that material, so the storage key
+// `id = SHA256(material)` and every decryption input stay identical across versions
+// — only the PBKDF2 work factor changes.
 //
 //   v1: PBKDF2-SHA256 @ 100k  (sealx-core deriveKeyFromPin) — legacy, always decodable
 //   v2: PBKDF2-SHA256 @ 600k  (this file) — current default; 6x harder to brute-force

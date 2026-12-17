@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSealXNavigate } from '../../hooks/useSealXNavigate';
 import { useGlobalContext } from '@src/hooks/useGlobalContext';
 import { usePopupType } from '@src/hooks/usePopupType';
@@ -25,6 +25,13 @@ const Home: React.FC = () => {
   const { isActionPopup, isSidePanel, isLoading: isPopupTypeLoading } = usePopupType();
   const session = useSessionStore.use.session();
 
+  // The effect below re-runs whenever `address`/`session` change (a Home↔Key-Management remount,
+  // a CONNECT reply re-setting the session), and the counted advisory state persists across those.
+  // Counting on every run burned the SW's soft cap (MAX_PROMPTS=3) in a handful of renders, so the
+  // "interrupt ≤3 times, then badge-only" promise collapsed to "3 Home renders, then silent". Count
+  // each advisory AT MOST ONCE PER MOUNT; a remount is one fresh visit, so it may show and count again.
+  const countedKinds = useRef<Set<string>>(new Set());
+
   // The non-blocking security advisories. Home used to REDIRECT to whichever screen owned one, which
   // hijacked first launch and made the one about the user's own PIN feel like an error page. They are
   // now offered in place, in a shared component so all of them look the same, and Home shows at most
@@ -43,7 +50,12 @@ const Home: React.FC = () => {
         // "engaged" signal (openAdvisory navigates).
         const show = (adv: Advisory) => {
           setAdvisory(adv);
-          recordSecurityPrompt(adv.kind).catch(() => {});
+          // Count the advisory once per mount, when it is actually shown. Counting on every effect
+          // run (see countedKinds) is what made the soft cap fire on renders rather than on displays.
+          if (!countedKinds.current.has(adv.kind)) {
+            countedKinds.current.add(adv.kind);
+            recordSecurityPrompt(adv.kind).catch(() => {});
+          }
         };
         if (status.needsUpgrade) {
           show({

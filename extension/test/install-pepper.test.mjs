@@ -52,6 +52,26 @@ test('readInstallPepper returns "" when absent or invalid', async () => {
     assert.equal(await readInstallPepper(fakeStorage({ [PEPPER_STORAGE_KEY]: ok })), ok);
 });
 
+test('readInstallPepper PROPAGATES a storage error instead of reporting "absent"', async () => {
+    // The whole H1 defect: '' on error is indistinguishable from "no pepper", so the caller mints a
+    // new one over the old. A failed read must throw so the caller can tell the two apart.
+    const storage = { async get() { throw new Error('storage down'); } };
+    await assert.rejects(() => readInstallPepper(storage), /storage down/);
+});
+
+test('ensureInstallPepper does NOT regenerate when the read fails (no silent re-key)', async () => {
+    const existing = '22'.repeat(32);
+    const data = { [PEPPER_STORAGE_KEY]: existing };
+    let fail = true;
+    const storage = {
+        async get(key) { if (fail) throw new Error('storage down'); return key in data ? { [key]: data[key] } : {}; },
+        async set(items) { Object.assign(data, items); },
+    };
+    // A transient read failure must surface, not overwrite the stored pepper with a fresh one.
+    await assert.rejects(() => ensureInstallPepper({ storage, randomBytes: fixedRandom(0x33) }), /storage down/);
+    assert.equal(data[PEPPER_STORAGE_KEY], existing, 'the existing pepper must survive the failed read');
+});
+
 test('ensureInstallPepper generates and PERSISTS a fresh pepper', async () => {
     const storage = fakeStorage();
     const p = await ensureInstallPepper({ storage, randomBytes: fixedRandom(0xcd) });

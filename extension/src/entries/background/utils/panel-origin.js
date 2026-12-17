@@ -43,3 +43,20 @@ export const isPanelOrigin = (req) => {
     // sender.origin is `chrome-extension://<id>` (no trailing slash); sender.url adds a path.
     return origin === self.slice(0, -1) || origin.startsWith(self);
 };
+
+/**
+ * The same check for a RAW `chrome.runtime.MessageSender` — used by the background's
+ * `chrome.runtime.onMessage` control listeners, which receive a MessageSender, not a SealxRequest.
+ * A message forwarded by a web page through the content script carries that PAGE's origin
+ * (background-messager stamps `sender.origin ?? sender.url`); our own panel/options pages carry the
+ * extension origin. Returns false (fail closed) when there is no usable origin.
+ * @param {{origin?: string, url?: string} | null | undefined} sender
+ * @returns {boolean} true only if the sender is one of this extension's own pages
+ */
+export const isPanelSender = (sender) => {
+    const origin = sender?.origin || sender?.url;
+    if (typeof origin !== 'string' || origin === '') return false;
+    const self = ownOrigin();
+    if (self === '') return false;
+    return origin === self.slice(0, -1) || origin.startsWith(self);
+};

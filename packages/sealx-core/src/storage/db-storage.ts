@@ -107,7 +107,10 @@ export class IndexedDBWrapper implements StorageLike {
         });
     }
 
-    /** All keys in the store. Needed to delete specific records without clear()-ing unrelated rows. */
+    /**
+     * All keys in the store. Public storage helper; the shipped extension code deletes specific
+     * records via `getAll()` + targeted `removeItem`, so this is not currently relied on internally.
+     */
     async getAllKeys(): Promise<string[]> {
         return this.withStore('readonly', store => {
             return new Promise((resolve, reject) => {

@@ -8,6 +8,9 @@ import {
     ALLOWED_ATTR,
     ALLOWED_STYLE_PROPS,
     PANEL_SANITIZE_CONFIG,
+    TEMPLATE_ALLOWED_TAGS,
+    TEMPLATE_ALLOWED_ATTR,
+    TEMPLATE_SANITIZE_CONFIG,
     MAX_ICON_DIMENSION,
     MAX_ALT_LENGTH,
 } from '../src/entries/popup/utils/safe-html.js';
@@ -170,9 +173,35 @@ test('style/title and table spans survive, data-* stays enabled for field locate
   assert.match(TASK_RENDER, /data-key/);
 });
 
+test('the trusted-template allowlist is ours only: class+svg yes, overlay/script constructs no', () => {
+  const tags = lower(TEMPLATE_ALLOWED_TAGS);
+  // The bundled templates need their icons; the site policy still bans svg.
+  assert.ok(tags.includes('svg'), 'trusted templates use svg icons');
+  assert.equal(lower(ALLOWED_TAGS).includes('svg'), false, 'site markup must still never allow svg');
+  for (const banned of ['script', 'iframe', 'object', 'embed', 'style', 'form', 'input', 'button', 'a']) {
+    assert.equal(tags.includes(banned), false, `${banned} must not be allowed even for templates`);
+  }
+  const attrs = lower(TEMPLATE_ALLOWED_ATTR);
+  assert.ok(attrs.includes('class'), 'trusted templates are class-based');
+  assert.equal(lower(ALLOWED_ATTR).includes('class'), false, 'site markup must still never allow class');
+  // The SVG icons carry ids and same-document fragment refs, so the template config allows them —
+  // the site config must not (duplicated ids can hijack the panel's own getElementById lookups).
+  assert.ok(attrs.includes('id'), 'trusted templates use svg ids for mask/gradient refs');
+  assert.equal(lower(ALLOWED_ATTR).includes('id'), false, 'site markup must still never allow id');
+  // Event handlers and script-capable URIs stay banned on BOTH configs.
+  assert.equal(attrs.some((a) => a.startsWith('on')), false, 'no event handlers, even for templates');
+  assert.equal(tags.includes('script'), false, 'no script tag, even for templates');
+});
+
+test('TEMPLATE_ALLOWED constant lists are immutable', () => {
+  assert.throws(() => TEMPLATE_ALLOWED_TAGS.push('script'), TypeError);
+  assert.throws(() => TEMPLATE_ALLOWED_ATTR.push('onclick'), TypeError);
+});
+
 test('KEEP_CONTENT is off so forbidden subtrees do not leak as unstyled text', () => {
   assert.equal(PANEL_SANITIZE_CONFIG.KEEP_CONTENT, false);
   assert.equal(PANEL_SANITIZE_CONFIG.ALLOW_UNKNOWN_PROTOCOLS, false);
+  assert.equal(TEMPLATE_SANITIZE_CONFIG.KEEP_CONTENT, false);
 });
 
 test('the policy objects are immutable', () => {
@@ -264,8 +293,9 @@ test('hooks are installed exactly once (no duplicate CSS/IMG passes)', () => {
 
 // ---- wiring: the sinks actually use the hardened policy ----
 
-test('both panel HTML sinks go through sanitizePanelHtml, never raw DOMPurify', () => {
-  assert.match(TASK_RENDER, /sanitizePanelHtml\(output\)/);
+test('both panel HTML sinks go through a hardened sanitizer, never raw DOMPurify', () => {
+  // The trusted bundled template keeps class+svg; the site-derived render keeps the strict policy.
+  assert.match(TASK_RENDER, /sanitizeTemplateHtml\(output\)/);
   assert.match(TASK_RENDER, /sanitizePanelHtml\(render\)/);
   // No direct DOMPurify.sanitize left in the panel renderer: the policy must not be bypassable.
   assert.doesNotMatch(TASK_RENDER, /DOMPurify\.sanitize\(/);

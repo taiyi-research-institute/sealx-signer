@@ -136,6 +136,26 @@ test('a 12+ character password with three classes passes', () => {
     assert.equal(evaluateRecoveryPassword('falcon-42-ORBIT').ok, true);
 });
 
+test('non-ASCII / look-alike / invisible characters are rejected (the key would be unreproducible)', () => {
+    // The envelope key is hashPinLegacy(exact string). A pasted NBSP, an accented or decomposed
+    // letter, or a Cyrillic look-alike ("а" vs "a") re-types to a DIFFERENT string, so the backup
+    // could never be opened. These must be refused, not normalized.
+    const rejects = [
+        'Correct Horse9!',       // non-breaking space
+        'CorrectHorse9!а',       // trailing Cyrillic a
+        'Tr7!Kp2#Qw9zé',         // composed é
+        'CaféTr7!Kp2#Qw',       // NFD-decomposed é (base + combining acute)
+        'Tr7!Kp2#Qw9z​',         // zero-width space
+        'Tr7!Kp2#Qw9z',         // C0 control
+    ];
+    for (const value of rejects) {
+        assert.ok(evaluateRecoveryPassword(value).reasons.includes('not-plain-ascii'), `should reject ${JSON.stringify(value)}`);
+        assert.equal(evaluateRecoveryPassword(value).ok, false);
+    }
+    // The ASCII-only equivalent still passes, so the rule targets the bytes, not the shape.
+    assert.equal(evaluateRecoveryPassword('CafeTr7!Kp2#Qw').ok, true);
+});
+
 test('empty and non-string input never pass', () => {
     for (const value of [undefined, null, '', 42, {}, []]) {
         assert.equal(evaluateRecoveryPassword(value).ok, false);
@@ -146,7 +166,7 @@ test('empty and non-string input never pass', () => {
 test('every reason code the evaluator can emit has user copy', () => {
     const probes = [
         '', 'ab', 'aaaaaaaaaaaa', 'abcdefghijkl', 'Qwertyuiop1234', 'password123!',
-        'iloveyouiloveyou', ' x9!Qw2#Lp7z ', 'x9!Qw2#Lp7z ', '123456789012',
+        'iloveyouiloveyou', ' x9!Qw2#Lp7z ', 'x9!Qw2#Lp7z ', '123456789012', 'Tr7!Kp2#Qw9zé',
     ];
     const emitted = new Set();
     for (const probe of probes) evaluateRecoveryPassword(probe).reasons.forEach((r) => emitted.add(r));

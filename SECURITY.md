@@ -86,17 +86,24 @@ Semgrep rules are in [`.semgrep.yml`](./.semgrep.yml); the typecheck baseline is
   for *legacy* `pkKdf` records. Semgrep raises a WARNING (advisory, not blocking).
 
 Today `npm run security:deps` and `npm run security:code` pass; the strict
-`npm run security:secrets` (full history) is RED on `LEGACY_SEALX_KEY` until Step B,
-while the blocking delta scans stay green for commits that don't introduce a new secret.
+`npm run security:secrets` (full history) is RED on the historical `LEGACY_PEPPER`
+literal, which survives only in old commits — the per-install-pepper fix has shipped, so
+the constant is now a public locator, not a build secret. The blocking delta scans stay
+green for commits that don't introduce a new secret.
 
 ### Mitigations already shipped
 
-- **Production builds no longer ship the literal.** `release-extension.yml` builds with
-  `SEALX_REQUIRE_SECRETS=1` + the `VITE_SEALX_KEY` CI secret, so
-  `extension/vite-config/base.ts` fails the build if it is missing and the
-  `LEGACY_SEALX_KEY` fallback is stripped from the release bundle. That workflow also
-  builds strictly from the `extension-v*` tag's commit, so what is published is what was
-  reviewed. (Local builds still fall back to `.env` / source — fine for dev.)
+- **No pepper is shipped, and there is nothing to inject.** The old build-time pepper
+  (`VITE_SEALX_KEY` + `_VERSION` / `_LEGACY_SEALX_KEY`) and the `SEALX_REQUIRE_SECRETS`
+  build guard were **removed**: `hashPin` now derives from a per-install random pepper
+  generated at runtime (`utils/install-pepper.js`) and stored in `chrome.storage.local`, so
+  a release has no pepper secret to configure (`extension/vite-config/base.ts` documents the
+  removal). A fresh install is born on the new pepper; a pre-upgrade install is detected and
+  prompted to rotate once the user unlocks (see `docs/wallet-kdf-migration.md`). The
+  historical public pepper survives only as a compiled-in *locator* constant for old records
+  (it is public by design — `extension/src/entries/background/utils/install-pepper.js`).
+  `release-extension.yml` builds strictly from the `extension-v*` tag's commit, so what is
+  published is what was reviewed.
 - **Wallet storage hardened transparently.** Records are now encrypted with a
   stronger KDF (PBKDF2 100k → 600k) and legacy records are **auto-upgraded on the
   next unlock** without changing the user's PIN (see

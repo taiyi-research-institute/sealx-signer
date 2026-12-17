@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isPanelOrigin } from '../src/entries/background/utils/panel-origin.js';
+import { isPanelOrigin, isPanelSender } from '../src/entries/background/utils/panel-origin.js';
 
 const EXT_ORIGIN = 'chrome-extension://gifkocmfmnhpjhhmhnimbbojkledfppc';
 
@@ -58,4 +58,32 @@ test('panel-origin: fails closed when no extension context is available', () => 
   } finally {
     globalThis.chrome = saved;
   }
+});
+
+// ---- isPanelSender: the guard for the raw onMessage control listeners ----
+// These listeners get a chrome.runtime.MessageSender, not a SealxRequest. A web page can reach
+// them through the content-script relay (which forwards ANY message), so verifying the sender's
+// transport origin is what stops a page from force-logging-out a session or clearing the queue.
+
+test('isPanelSender: an extension-page sender is accepted', () => {
+  assert.equal(isPanelSender({ origin: EXT_ORIGIN }), true);
+  assert.equal(isPanelSender({ url: `${EXT_ORIGIN}/src/entries/popup/index.html` }), true);
+});
+
+test('isPanelSender: a content-script-relayed page sender is rejected', () => {
+  // background-messager stamps the PAGE's origin when a content script forwards the message.
+  assert.equal(isPanelSender({ origin: 'https://evil.example' }), false);
+  assert.equal(isPanelSender({ url: 'https://evil.example/page' }), false);
+  assert.equal(isPanelSender({ origin: 'http://127.0.0.1:3000' }), false);
+});
+
+test('isPanelSender: a foreign extension origin is rejected (own-id pin)', () => {
+  assert.equal(isPanelSender({ origin: 'chrome-extension://anotherid' }), false);
+});
+
+test('isPanelSender: missing/empty sender fails closed', () => {
+  assert.equal(isPanelSender(null), false);
+  assert.equal(isPanelSender(undefined), false);
+  assert.equal(isPanelSender({}), false);
+  assert.equal(isPanelSender({ origin: '' }), false);
 });

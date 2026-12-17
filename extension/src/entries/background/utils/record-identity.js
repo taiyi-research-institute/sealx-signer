@@ -1,9 +1,11 @@
 // Record identity for stored private keys.
 //
 // A record's primary key is SHA256(pinMaterial), where pinMaterial is what the panel sends:
-// `hashPin(userPin) = SHA256(userPin + SEALX_KEY)`. The pepper is therefore baked into the id —
-// which is why rotating it requires the version-gated legacy lookup in state/index.ts, and why
-// the legacy id CANNOT be recomputed from the current material (one-way hash).
+// `hashPin(userPin) = SHA256(userPin + pepper)`, the pepper being the PER-INSTALL random pepper
+// (install-pepper.js) for new records, or the historical public pepper for pre-rotation ones.
+// The pepper is therefore baked into the id — which is why locating an old record needs the
+// legacy-material candidate (record-candidates.js), and why the legacy id CANNOT be recomputed
+// from the current material (one-way hash).
 import CryptoJS from 'crypto-js';
 
 /**
