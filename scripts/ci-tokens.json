@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "_readme": "Expiry registry for the CI credentials used by .github/workflows. The token VALUES never live here (they are GitHub Actions secrets) — only the name, where it is used, and when it stops working, so nothing silently lapses. Checked by scripts/check-token-expiry.mjs (an inline preflight in the release workflows, plus the scheduled .github/workflows/token-expiry.yml). Keep this in sync every time you rotate a token. `expiresOn` is an ISO date (YYYY-MM-DD), or \"none\" for a credential with no fixed expiry.",
+  "tokens": [
+    {
+      "name": "CREGIS_KIT_NPM_TOKEN",
+      "usedBy": ".github/workflows/release-packages.yml",
+      "provider": "npm",
+      "kind": "automation token",
+      "setOn": "2026-12-17",
+      "expiresOn": "2027-03-17",
+      "note": "Publish rights to sealx-core, sealx-message, sealx-sdk. Rotate before expiry and update this date."
+    },
+    {
+      "name": "CHROME_REFRESH_TOKEN",
+      "usedBy": ".github/workflows/release-extension.yml",
+      "provider": "google-oauth",
+      "kind": "oauth refresh token",
+      "setOn": null,
+      "expiresOn": "2027-06-30",
+      "note": "REVIEW-BY date, not a hard expiry: an OAuth refresh token has no fixed lifetime while it is used, but Google revokes it after ~6 months of NON-USE. Adjust this date to the real cadence; if it lapses, re-run scripts/setup-cws-oauth.mjs and update the secret."
+    },
+    {
+      "name": "CHROME_CLIENT_SECRET",
+      "usedBy": ".github/workflows/release-extension.yml",
+      "provider": "google-oauth",
+      "kind": "client secret",
+      "setOn": null,
+      "expiresOn": "none",
+      "note": "No fixed expiry. Rotate on leak; if rotated, record the change here."
+    },
+    {
+      "name": "CHROME_CLIENT_ID",
+      "usedBy": ".github/workflows/release-extension.yml",
+      "provider": "google-oauth",
+      "kind": "client id",
+      "setOn": null,
+      "expiresOn": "none",
+      "note": "No fixed expiry."
+    },
+    {
+      "name": "CHROME_EXTENSION_ID",
+      "usedBy": ".github/workflows/release-extension.yml",
+      "provider": "chrome-web-store",
+      "kind": "store item id",
+      "setOn": null,
+      "expiresOn": "none",
+      "note": "Identifier, not a credential; no expiry."
+    }
+  ]
+}

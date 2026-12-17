@@ -15,6 +15,7 @@
     "main": "index.js",
     "scripts": {
         "build:packages": "pnpm -r build",
+        "check:tokens": "node scripts/check-token-expiry.mjs",
         "build:page-sdk": "node test/page/build-sdk.mjs",
         "serve:page": "node test/page/serve.mjs",
         "test": "test",

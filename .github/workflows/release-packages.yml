@@ -45,6 +45,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Check CI token expiry
+        # Fail fast if the publish token has lapsed, instead of dying mid-publish with a cryptic
+        # auth error. Registry + dates: scripts/ci-tokens.json.
+        run: node scripts/check-token-expiry.mjs
+
       - name: Build all packages (against local workspace deps)
         run: pnpm -r build
 
@@ -57,8 +62,12 @@ jobs:
           title: "chore: release packages"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # changesets/action uses NPM_TOKEN to detect the registry; the actual
-          # `pnpm publish -r` authenticates via setup-node's .npmrc, which reads
-          # NODE_AUTH_TOKEN. Both point at the same secret (as the old workflow did).
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          # npm publish token. changesets/action uses NPM_TOKEN to detect the registry; the
+          # actual `pnpm publish -r` authenticates via setup-node's .npmrc, which reads
+          # NODE_AUTH_TOKEN. Both point at the SAME secret so the two read-paths can't drift.
+          # The name is CREGIS_KIT_NPM_TOKEN (the historical NPM_TOKEN secret may still exist;
+          # this is the one to keep and rotate). Its expiry is recorded in scripts/ci-tokens.json
+          # and preflight-checked above. Provenance uses GitHub OIDC (id-token: write) — no long-
+          # lived token for that path — and only works in this CI context.
+          NPM_TOKEN: ${{ secrets.CREGIS_KIT_NPM_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ secrets.CREGIS_KIT_NPM_TOKEN }}

@@ -37,16 +37,44 @@ pnpm -r build             # build all packages from local sources
 pnpm run ci:publish       # pnpm publish -r (rewrites workspace:^) + changeset tag
 ```
 
-`pnpm run ci:publish` needs an npm auth token (`NPM_TOKEN`) and publishes with
-`--provenance` (OIDC in CI). Dry-run a single package with:
+`pnpm run ci:publish` needs an npm auth token (the **`CREGIS_KIT_NPM_TOKEN`** secret) and
+publishes with `--provenance` (OIDC in CI). Dry-run a single package with:
 ```bash
 pnpm --filter sealx-sdk pack --pack-destination /tmp   # inspect the packed manifest
 ```
 
 ## Prerequisites (one-time)
 
-- Repository secret **`NPM_TOKEN`** with publish rights to the three packages.
-- Provenance uses GitHub OIDC (`id-token: write` already set in the workflow).
+- Repository secret **`CREGIS_KIT_NPM_TOKEN`** — an npm **automation token** with publish
+  rights to the three packages. (The name `NPM_TOKEN` was the historical secret; this repo
+  uses `CREGIS_KIT_NPM_TOKEN`, and the workflow's `NPM_TOKEN`/`NODE_AUTH_TOKEN` env both read
+  it, so the two consumption paths cannot drift.)
+- Repository secrets for the extension release: `CHROME_EXTENSION_ID`, `CHROME_CLIENT_ID`,
+  `CHROME_CLIENT_SECRET`, `CHROME_REFRESH_TOKEN` (see `scripts/setup-cws-oauth.mjs`).
+- Provenance uses GitHub OIDC (`id-token: write` already set in the workflow) — no token
+  needed for that path, and it works only inside CI.
+
+### Token expiry (so a release never dies at the wrong time)
+
+Every CI credential and its expiry/review date is recorded in **`scripts/ci-tokens.json`**.
+Two guards read it:
+
+- `node scripts/check-token-expiry.mjs` runs as a **preflight in `release-packages.yml`**, so a
+  lapsed npm token fails fast instead of mid-publish.
+- `.github/workflows/token-expiry.yml` runs it **daily** and fails once a token is past its
+  `expiresOn` date (GitHub surfaces the failed scheduled run to the repo owners); it warns 30
+  days ahead.
+
+When you rotate a token:
+
+1. Create the new token at the provider (npm → Access Tokens → *Automation*, if publishing).
+2. Replace the GitHub secret: `gh secret set CREGIS_KIT_NPM_TOKEN` (or the web UI).
+3. **Update `scripts/ci-tokens.json`** — set `setOn` to today and `expiresOn` to the new date.
+   Forgetting this step is exactly what the guard exists to catch, so don't skip it.
+4. Delete the old token at the provider.
+
+> `null` in `expiresOn` (or `"none"`): `"none"` means "no fixed expiry" (client id / store id);
+> a missing date is reported as a *warning* so it is never silently forgotten.
 
 ## Upgrade compatibility (existing installs)
 
