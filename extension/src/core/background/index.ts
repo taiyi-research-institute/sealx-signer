@@ -232,12 +232,24 @@ export const setSessionTimeout = async (time: number): Promise<number> => {
  */
 /**
  * Verify the recovery password against a backup file.
- * `true` — a v2 (or self-describing) bundle: it carries its own wallet address, so it is fully
- *   identified. `'v1'` — a legacy bundle: it holds a wallet but NOT its address, so the caller must
- *   warn before the login step overwrites the current wallet. `false` — it did not open.
+ * Resolves to `{ ok: true, format }` — `'v2'` is a self-describing bundle (carries its own wallet
+ * address, fully identified); `'v1'` is a legacy bundle that holds a wallet but NOT its address, so
+ * the caller must warn before the login step overwrites the current wallet. On failure it resolves
+ * to `{ ok: false, code }` where code distinguishes `wrong-password` (the file is intact, the
+ * password did not open it) from `corrupted` / `unsupported-format` (the FILE is the problem), so
+ * the panel can stop telling people to retype a good password for a damaged file.
  */
-export const verifyTempCode = async (tpPin: string, ecSession: string): Promise<boolean | 'v1'> => {
-    return await sendMessage<boolean | 'v1'>({
+export const verifyTempCode = async (
+    tpPin: string,
+    ecSession: string,
+): Promise<
+    | { ok: true, format: 'v2' | 'v1' }
+    | { ok: false, code: 'wrong-password' | 'corrupted' | 'unsupported-format' }
+> => {
+    return await sendMessage<
+        | { ok: true, format: 'v2' | 'v1' }
+        | { ok: false, code: 'wrong-password' | 'corrupted' | 'unsupported-format' }
+    >({
         tpPin: await hashPin(tpPin),
         // Old bundles were keyed with the legacy public-pepper material; send it too so both
         // generations keep importing.

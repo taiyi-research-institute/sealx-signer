@@ -145,8 +145,11 @@ test('the code list is the contract the panel switch is written against', () => 
     );
     assert.doesNotMatch(IMPORT_TSX, /Temporary code error/);
     // And the translated verdict must reach the user: a legacy (v1) bundle cannot say which wallet it
-    // holds, so the login step has to warn before it replaces the current one.
-    assert.match(IMPORT_TSX, /result === 'v1'/);
+    // holds, so the login step has to warn before it replaces the current one; and a WRONG PASSWORD
+    // must be told apart from a damaged FILE (the old blanket message could not).
+    assert.match(IMPORT_TSX, /result\.format === 'v1'/);
     assert.match(IMPORT_TSX, /legacyBundle/);
     assert.match(IMPORT_TSX, /could not be opened/);
+    assert.match(IMPORT_TSX, /code === 'wrong-password'/);
+    assert.match(IMPORT_TSX, /Incorrect recovery password/);
 });

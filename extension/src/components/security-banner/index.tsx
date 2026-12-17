@@ -1,5 +1,4 @@
 import type React from 'react';
-import Button from '../button';
 import './styles.css';
 
 export interface SecurityBannerProps {
@@ -25,22 +24,23 @@ export interface SecurityBannerProps {
  */
 const SecurityBanner: React.FC<SecurityBannerProps> = ({ text, action, onClick, className = '' }) => (
   <div
-    role='status'
+    role='button'
+    tabIndex={0}
     className={`security-banner ${className}`}
     onClick={onClick}
+    onKeyDown={(e) => {
+      // Keyboard users get the entry point too: Enter/Space activate it exactly like a click.
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault()
+        onClick()
+      }
+    }}
   >
     <span className='security-banner-text'>{text}</span>
-    {/* A real button so keyboard users get the entry point too. It is NOT wired to navigate itself:
-        the container's onClick would just fire a second time, and this way there is exactly one
-        navigation trigger and one set of hover/focus styles. */}
-    <Button
-      variant='secondary'
-      className='security-banner-action'
-      tabIndex={-1}
-      aria-hidden='true'
-    >
-      {action}
-    </Button>
+    {/* The action is rendered as a plain element, NOT a focusable button: the container above is the
+        single keyboardable entry point (and the single navigation trigger), so there is no
+        invisible/duplicate tab stop and keyboard focus lands on the whole banner. */}
+    <span className='security-banner-action sealx-button' aria-hidden='true'>{action}</span>
   </div>
 );
 

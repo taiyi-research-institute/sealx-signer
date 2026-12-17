@@ -217,7 +217,14 @@ test('VERIFY_TEMP_CODE is throttle-accounted (recovery-password oracle)', () => 
   const verify = registrations().find((r) => r.value === 'verify-temp-code');
   assert.match(verify.body, /assertBundleNotLocked\(\)/);
   assert.match(verify.body, /recordBundleSuccess\(\)/);
-  assert.match(verify.body, /recordBundleFailure\(\)/);
+  // The failure must be charged ONLY when the password is genuinely in question — not for a
+  // structurally broken or foreign file, and the real code is returned so the panel can say so.
+  assert.match(
+    verify.body,
+    /if \(decoded\.code === 'wrong-password'\) await recordBundleFailure\(\)/,
+    'only a true wrong-password counts as a guess',
+  );
+  assert.match(verify.body, /return \{ ok: false, code: decoded\.code \}/);
 });
 
 test('GET_SCREEN_OFF_TIMER and CHECK_SESSION_EXPIRED are panel-gated', () => {
@@ -247,6 +254,14 @@ test('the POPUP relay binds host to the transport, bounds userId, and writes the
   // The cached request is what the panel self-routes from, so it must carry the resolved host.
   assert.match(popup.body, /request\.header\.host = host/);
   assert.doesNotMatch(popup.body, /const host = request\.header\.host/);
+  // An unattributable request (no transport host, not panel) must be dropped BEFORE touching the
+  // shared host/userId slots or seeding the pending-request cache.
+  const dropAt = popup.body.indexOf('if (!host) return');
+  assert.ok(dropAt > -1, 'the relay must drop unattributable requests');
+  assert.ok(
+    dropAt < popup.body.indexOf('state.setHost('),
+    'the drop must precede any identity mutation',
+  );
 });
 
 // ---- VULN-001: the stamp must be unconditional ----

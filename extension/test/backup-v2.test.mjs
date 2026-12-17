@@ -125,10 +125,11 @@ test('an edited header address is refused instead of imported under the wrong id
 test('an edited KDF iteration count cannot downgrade the file silently', async () => {
     const file = await encode();
     const downgraded = JSON.parse(file);
-    downgraded.kdf.iterations = 10_000;
+    // Below the floor (100k) — refused as corrupt, not silently opened with weak work.
+    downgraded.kdf.iterations = 50_000;
     await assert.rejects(
         () => decodeBackupV2(JSON.stringify(downgraded), PW),
-        (e) => backupErrorCode(e) === 'wrong-password',
+        (e) => backupErrorCode(e) === 'corrupted',
     );
 });
 

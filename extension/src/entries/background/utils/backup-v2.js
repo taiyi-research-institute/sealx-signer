@@ -71,7 +71,12 @@ export const BACKUP_INNER_V1_PREFIX = 'sealx-export-v1'
 export const v1InnerKeyMaterial = (session) =>
     `${BACKUP_INNER_V1_PREFIX}:${session?.sessionId}:${session?.host ?? ''}:${session?.userId ?? ''}:${session?.expire}`
 
-export const MIN_BACKUP_ITERATIONS = 10_000
+// The floor is 100k — v1's own work factor. v2 files always WRITE 600k (BACKUP_ITERATIONS), and the
+// header is authenticated as AES-GCM additionalData (so a file's count cannot be downgraded without
+// breaking decryption anyway); this floor only refuses a file that was born weaker than any SealX
+// reader ever produced. A low value here would let another tool mint a v2-shaped file the reader
+// happily accepts and brute-forces offline.
+export const MIN_BACKUP_ITERATIONS = 100_000
 export const MAX_BACKUP_ITERATIONS = 10_000_000
 
 /**
@@ -248,7 +253,6 @@ export async function encodeBackupV2(opts) {
     const random = opts.random || defaultRandom
     const salt = bytesToHex(random(16))
     const iv = random(12)
-
     const header = {
         magic: BACKUP_MAGIC,
         formatVersion: BACKUP_FORMAT_VERSION,

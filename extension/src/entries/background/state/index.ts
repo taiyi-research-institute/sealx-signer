@@ -808,7 +808,7 @@ export const saveSealxInfo = async (info: SealxBaseInfo): Promise<SealxBaseInfo 
  * Serialized through the DB lock so concurrent prompt increments can't lose updates.
  */
 const updatePepperUpgrade = async (
-    patch: Partial<NonNullable<SealxBaseInfo['pepperUpgrade']>>,
+    patch: Partial<NonNullable<SealxBaseInfo['pepperUpgrade']>> | ((base: NonNullable<SealxBaseInfo['pepperUpgrade']>) => Partial<NonNullable<SealxBaseInfo['pepperUpgrade']>>),
 ): Promise<void> => {
     await withDbLock(async () => {
         const db = sealxTable()
@@ -818,7 +818,10 @@ const updatePepperUpgrade = async (
             const base: NonNullable<SealxBaseInfo['pepperUpgrade']> = info.pepperUpgrade ?? {
                 status: 'pending', upgradePrompts: 0, reexportPrompts: 0,
             }
-            info.pepperUpgrade = { ...base, ...patch }
+            // A function patch computes the new value from the CURRENT (lock-protected) base, so a
+            // read-modify-write (increment) cannot lose an update to a concurrent one.
+            const resolved = typeof patch === 'function' ? patch(base) : patch
+            info.pepperUpgrade = { ...base, ...resolved }
             await db.setItem(baseInfoKey, info)
         } finally {
             db.close()
@@ -900,16 +903,13 @@ const pinAdvisoryState = (info: SealxBaseInfo | null) => {
 
 /** Record that an upgrade prompt was shown (bumps the soft-cap counter). */
 export const recordUpgradePrompt = async () => {
-    const info = await getSealxInfo()
-    const current = info?.pepperUpgrade?.upgradePrompts ?? 0
-    await updatePepperUpgrade({ upgradePrompts: current + 1 })
+    // Increment INSIDE the lock so two concurrent prompt shows cannot both read N and write N+1.
+    await updatePepperUpgrade((base) => ({ upgradePrompts: (base.upgradePrompts ?? 0) + 1 }))
 }
 
 /** Record that a re-export prompt was shown. */
 export const recordReexportPrompt = async () => {
-    const info = await getSealxInfo()
-    const current = info?.pepperUpgrade?.reexportPrompts ?? 0
-    await updatePepperUpgrade({ reexportPrompts: current + 1 })
+    await updatePepperUpgrade((base) => ({ reexportPrompts: (base.reexportPrompts ?? 0) + 1 }))
 }
 
 /** Mark the protection upgrade complete (starts the re-export obligation clock). */

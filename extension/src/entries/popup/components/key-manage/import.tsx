@@ -51,21 +51,25 @@ export const KeyImport = () => {
 
 
     // Helper function to verify the recovery password and show the login-PIN modal.
-    // `verifyTempCode` resolves to true (self-describing v2 bundle), 'v1' (a legacy bundle that does
-    // NOT declare which wallet it holds), or false (it did not open).
+    // `verifyTempCode` resolves to `{ ok: true, format }` — 'v2' is a self-describing bundle,
+    // 'v1' a legacy bundle that does NOT declare which wallet it holds — or `{ ok: false, code }`
+    // distinguishing a WRONG PASSWORD (the file is intact) from a damaged/foreign FILE.
     const verifyAndShowPinModal = useCallback(async (sessionContent?: string) => {
         const contentToVerify = sessionContent || ecSession
         try {
             setProgressTitle('Verifying recovery password...')
             setProgressDesc('Please wait while we verify your recovery password.')
             const result = await verifyTempCode(tpPin, contentToVerify)
-            if (result) {
-                setLegacyBundle(result === 'v1')
+            if (result.ok) {
+                setLegacyBundle(result.format === 'v1')
                 setShowPinModal(true)
                 setError('') // Clear any previous error
+            } else if (result.code === 'wrong-password') {
+                // The file opened structurally but the password did not decrypt it: re-type it.
+                setError('Incorrect recovery password. Please check it and try again.')
+                setTpPin('')
             } else {
-                // `false` means the FILE could not be used — damaged, or written by a newer format —
-                // not that the password was mistyped. Saying so stops people retyping a good password.
+                // 'corrupted' / 'unsupported-format': the FILE is the problem, not the password.
                 setError('This file could not be opened. It may be damaged, or it may need a newer version of SealX — please check that it is the backup file you exported.')
                 setTpPin('')
             }

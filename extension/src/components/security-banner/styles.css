@@ -26,7 +26,8 @@
     opacity: 0.96;
 }
 
-.security-banner:focus-within {
+/* Focus shows on the banner itself: the container (role=button) is the single keyboard entry point. */
+.security-banner:focus-visible {
     outline: 2px solid var(--sx-focus);
     outline-offset: 2px;
 }
@@ -36,12 +37,17 @@
     min-width: 0;
 }
 
-/* The action reuses the primary/secondary Button, only sized down to fit the banner line. */
+/* The action label is styled inline (no Button component) so it is NOT a second focusable control —
+   the container owns the click and the keyboard activation. Sized down to fit the banner line. */
 .security-banner-action {
     flex: 0 0 auto;
-    min-height: 32px !important;
-    padding-left: 1rem !important;
-    padding-right: 1rem !important;
-    font-size: 0.8125rem !important;
+    display: inline-flex;
+    align-items: center;
+    min-height: 32px;
+    padding: 0 1rem;
+    border: 1px solid var(--sx-border);
+    border-radius: 10px;
+    font-weight: 800;
+    font-size: 0.8125rem;
     white-space: nowrap;
 }

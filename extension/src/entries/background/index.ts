@@ -317,20 +317,24 @@ messager.onForward(MessageChannel.POPUP, async (request: SealxRequest) => {
     if (!request.header.tabId && TabManager.getInstance().currentTabId) {
         request.header.tabId = TabManager.getInstance().currentTabId
     }
-    // This relay only runs for messages ARRIVING at the background addressed to the panel, which
+    // This relay runs for messages ARRIVING at the background addressed to the panel, which
     // in practice means page traffic through the content bridge. header.host is the sender's own
     // claim (built from window.location.host), so binding it here let any website poison the
     // panel's connected host/userId and the pending-request cache the panel self-routes from.
     // Prefer the transport origin; honour a claimed host only for genuine panel requests.
     const transportHost = hostFromTransport(request.header?.senderOrigin)
     const host = transportHost || (isPanelOrigin(request) ? request.header?.host : '')
+    // A request we cannot attribute to ANY site (no transport origin and not a panel request) is
+    // malformed or hostile: do NOT let it touch the shared identity slots or seed the pending-request
+    // cache the panel self-routes from. Real page traffic always carries its own origin in the
+    // transport, so this only drops unattributable requests. (A page may still CHOOSE its userId —
+    // CONNECT already allows that — but only for a site it is actually attributable to.)
+    if (!host) return
     const identity = normalizeUserId(request.header?.userId)
     const state = sessionStore.getState()
-    if (host) {
-        // Write the resolved host back: the cached request below is what the panel reads.
-        request.header.host = host
-        state.setHost(host)
-    }
+    // Write the resolved host back: the cached request below is what the panel reads.
+    request.header.host = host
+    state.setHost(host)
     if (identity.ok) {
         request.header.userId = identity.userId
         state.setUserId(identity.userId)
@@ -735,7 +739,10 @@ messager.on(SealxTopic.VERIFY_TEMP_CODE, async (request: SealxRequest<{
     tpPin: string,
     tpPinLegacy?: string,
     ecSession: string
-}>): Promise<boolean | 'v1'> => {
+}>): Promise<
+    | { ok: true, format: 'v2' | 'v1' }
+    | { ok: false, code: 'wrong-password' | 'corrupted' | 'unsupported-format' }
+> => {
     if (!isPanelOrigin(request)) {
         throw new Error('Request rejected: sensitive operations must originate from the SealX panel.')
     }
@@ -755,16 +762,18 @@ messager.on(SealxTopic.VERIFY_TEMP_CODE, async (request: SealxRequest<{
     if (decoded.ok) {
         // A success clears any accumulated failures for this bundle.
         await recordBundleSuccess()
-        // Only a legacy bundle is reported: the v1 shape has no wallet address in it, so the panel
-        // must be able to warn "this file does not say which wallet it holds" before the login step
-        // overwrites anything. A v2 bundle carries a verified address, so there is nothing to warn.
-        return decoded.format === 'v1' ? 'v1' : true
+        // Only a legacy bundle needs the panel to warn: the v1 shape has no wallet address in it, so
+        // the panel must be able to say "this file does not say which wallet it holds" before the
+        // login step overwrites anything. A v2 bundle carries a verified address, nothing to warn.
+        return { ok: true, format: decoded.format }
     }
-    // Throttle accounting applies to the LEGACY path only: a v2 bundle lets the panel distinguish a
-    // structurally-broken or foreign file from a wrong password, so charging a guess for something
-    // that never derived a key would spend the user's attempt budget on nothing.
+    // Charge the throttle ONLY when the recovery password is actually in question. A structurally
+    // broken or foreign-format file never derived a key, so it must not spend the user's attempt
+    // budget; the panel is told the real code instead of a blanket "wrong password". (AES-GCM cannot
+    // separate a wrong password from ciphertext/header tampering, so a damaged-but-well-formed v2
+    // file lands on 'wrong-password' here — the honest, bounded answer.)
     if (decoded.code === 'wrong-password') await recordBundleFailure()
-    return false
+    return { ok: false, code: decoded.code }
 })
 
 /**

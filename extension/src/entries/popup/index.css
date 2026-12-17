@@ -201,6 +201,16 @@ html:has(body[popup-mode='sidepanel']) {
     background: var(--sx-surface);
 }
 
+/* Site-supplied images are clamped here, not only in the sanitizer: a hostile <img src=https://…>
+   with no width/height attribute renders at its NATURAL size and would push the real figures and the
+   Sign/Reject controls out of view. max-width/max-height cannot be overridden by the site (inline
+   style is stripped from <img>), so the declared-attribute clamp in safe-html plus this bound the box
+   no matter what the attacker omits. */
+.sx-task-body img {
+    max-width: 96px;
+    max-height: 96px;
+}
+
 .sx-task-body .sx-outside-template > .cmd-content-body,
 .sx-task-body .cmd-content-body {
     padding: 0 !important;
