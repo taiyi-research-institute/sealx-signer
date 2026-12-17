@@ -419,13 +419,20 @@ export const RequestContextProvider: React.FC<RequestContextProps> = ({ children
           wasInitializing: initializing,
         });
         setRequest(req);
+        // Route BEFORE revealing the router subtree. The request→route effect (below) runs one commit
+        // AFTER `request` is set, so revealing here first would paint the authenticated route at the
+        // current path — Home — for one frame, and only then redirect. When an idle session has
+        // expired that redirect is to /login, and that one-frame Home is exactly the "home flashes
+        // then login" seen on first open after a long idle. routeByRequest reads the live session
+        // from the store (not the `request` state that hasn't committed yet), so it is correct here.
+        routeByRequest(req);
         setInitializing(false);
       } catch (error) {
         console.error('Error handling SealX request:', error);
         throw error;
       }
     },
-    [request.header?.requestId, request.topic, updateHostAndUserId, initializing],
+    [request.header?.requestId, request.topic, updateHostAndUserId, routeByRequest, initializing],
   );
 
   /**
@@ -534,10 +541,10 @@ export const RequestContextProvider: React.FC<RequestContextProps> = ({ children
         }
         updateHostAndUserId(restoredRequest);
         setRequest(restoredRequest);
-        setInitializing(false);
-        initializedRef.current = true;
         const currentSession = useSessionStore.getState().session;
         const identity = resolveRequestIdentity(restoredRequest);
+        // Decide the route, THEN reveal (see the handleRequest note) — otherwise the restored-request
+        // redirect to /login is preceded by one painted Home frame.
         if (!isSessionMatch(currentSession, identity, Date.now())) {
           navigate('/login', { replace: true });
         } else {
@@ -546,6 +553,8 @@ export const RequestContextProvider: React.FC<RequestContextProps> = ({ children
             navigate(targetRoute, { replace: true });
           }
         }
+        setInitializing(false);
+        initializedRef.current = true;
         return;
       }
     } else {
@@ -584,10 +593,10 @@ export const RequestContextProvider: React.FC<RequestContextProps> = ({ children
           };
         }
         setRequest(restoredRequest);
-        setInitializing(false);
-        initializedRef.current = true;
         const currentSession = useSessionStore.getState().session;
         const sessionValid = isSessionValid(currentSession);
+        // Route, THEN reveal (see the handleRequest note): navigating to /login after already
+        // clearing `initializing` is what let Home paint for one frame on an expired session.
         if (!sessionValid) {
           navigate('/login', { replace: true });
         } else {
@@ -596,6 +605,8 @@ export const RequestContextProvider: React.FC<RequestContextProps> = ({ children
             navigate(targetRoute, { replace: true });
           }
         }
+        setInitializing(false);
+        initializedRef.current = true;
         return;
       } else {
         // Button-triggered panel without a request: stop loading and return home.
@@ -604,8 +615,15 @@ export const RequestContextProvider: React.FC<RequestContextProps> = ({ children
           elapsed: Date.now() - requestRecoverStart,
           totalElapsed: Date.now() - initStart,
         });
+        // Reveal at the route the session warrants. Falling back to '/' with an expired/absent
+        // session would paint Home, which RootLayout.checkRoute then bounces to /login one commit
+        // later — the same visible flash, just via a different branch.
+        if (!isSessionValid(useSessionStore.getState().session)) {
+          navigate('/login', { replace: true });
+        } else {
+          navigate('/', { replace: true });
+        }
         setInitializing(false);
-        navigate('/', { replace: true });
         initializedRef.current = true;
         return;
       }
