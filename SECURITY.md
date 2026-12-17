@@ -166,20 +166,32 @@ while the blocking delta scans stay green for commits that don't introduce a new
   nagging forever. (Wallet creation itself cannot rate the PIN — base-info does not exist yet — so a
   freshly created weak PIN is first rated at its first unlock.) Proofs:
   `extension/test/pin-advisory.test.mjs`.
-- **Known limits / still open:** (1) The backup envelope is now keyed with install-independent
-  material (`hashPinLegacy(tempPin)`) so a re-exported bundle survives a reinstall — but it is still
-  the v1 shape: the outer KDF is PBKDF2@100k and the inner key mixes in one-time session metadata
-  (`sessionId`/`expire`). The self-describing, recovery-password-only v2 envelope is the remaining fix
-  (see the plan / `docs/wallet-kdf-migration.md`). The 100k cost is no longer the weak link now that
-  the password is generated (~116 bits ⇒ offline guessing is infeasible at any iteration count), and
-  raising it cannot be done before v2 because the file carries no field to declare the count — a
-  silent change would make every existing backup un-importable. (2) The
+- **Backups are self-describing and tamper-evident (v2).** Export now writes
+  `{"magic":"SEALX-EXP","formatVersion":2,…}` (plain JSON, `src/entries/background/utils/backup-v2.js`):
+  the KDF mode, iteration count (600k) and salt travel WITH the file, so the work factor can be raised
+  without invalidating existing files; the payload is the wallet keyed by the recovery password alone
+  (no session ids, no expiry, no pepper, and deliberately no address — a record id is `SHA256(pin
+  material)` regardless of address); and the header is authenticated as AES-GCM `additionalData`
+  with the decrypted address required to match it, so a swapped, edited or truncated file is refused
+  rather than imported. Import decides the format structurally first and reports
+  `wrong-password` / `corrupted` / `unsupported-format` separately, instead of the old single
+  "Temporary code error"; v1 files (sha256 inner layer) and the pre-`pkKdf` MD5 variant still import.
+  Two invariants kept deliberately: a v1 file's inner key is derived from the session INSIDE the file,
+  and the imported address is the one the PIN resolves to (never a value read from the file). A v1
+  bundle is flagged to the user as "does not record which wallet it holds".
+  Proofs: `extension/test/backup-v2.test.mjs`, `extension/test/backup-import.test.mjs`.
+- **Known limits / still open:** (1) Backup confidentiality now rests entirely on the recovery
+  password: it is generated (~116 bits) rather than typed, the KDF is 600k on new files, and the file
+  carries no session- or device-scoped input — but a v1 FILE can still only be opened by the legacy
+  reader, whose 100k KDF and session-keyed inner layer are fixed by that format and therefore limited
+  by it. (2) The
   PIN stays 6 chars for memorability; entropy of the *login* secret is therefore modest — mitigation
   is the per-install pepper (kills precomputation) + 600k KDF + persisted throttle, plus the weak-PIN
   guidance above (set time) and the post-login re-flag for PINs that predate it. The *backup* secret
   is the offline-brute-forcable one and is now generated
   high-entropy with out-of-band storage (see the bullet above). See RELEASING.md for the
-  rollback boundary (records upgraded to `kdfVersion: 2` are not readable by pre-`6628fce` builds).
+  rollback boundary (`kdfVersion: 2` records and v2 backups are not readable by builds older than
+  their format; records written before `6628fce` cannot read `kdfVersion: 2`).
 - **Background intake is default-deny.** The content-script bridge relays any message
   carrying a `header`, so trust is decided by transport, not by claimed fields:
   the background stamps `header.senderOrigin` **unconditionally** from the real

@@ -109,11 +109,7 @@ pnpm --dir extension build
   若把每安装 pepper 掺进备份密钥，用户在升级后按引导重新导出的文件将**在重装/换机/丢失 profile 后永远无法解开**
   ——等于把唯一备份变成垃圾。导入侧按 `[公开 pepper 材料, 安装 pepper 材料]` 顺序尝试，因此老包（公开盐）与新包
   （同样公开盐）都能命中，且**旧版本构建也能导入新版本导出的包**（不构成新的回滚边界）。
-  仍然遗留的问题：外层 KDF 是 sealx-core 的 PBKDF2@100k、内层密钥仍掺一次性会话元数据（`sessionId/expire`），
-  根治靠自描述的 **v2 备份格式**（见发布计划 P2）。
-  迭代数不能在 v2 之前提高：备份文件里没有任何字段声明迭代数，静默改动会让用户**已有**的备份全部解不开。
-  而 100k 目前已不是短板——恢复口令改为 CSPRNG 生成（≈116 bit）后，离线爆破在任意迭代数下都不可行，
-  迭代数只在「口令 entropy 不足」时才是主要防线。
+  已由 **v2 备份格式**取代（见下节）。
 - **恢复口令（tpPin）改为生成而非用户自填**（2026-12-17，见 `extension/src/entries/popup/utils/recovery-password.js`）：
   导出页默认生成 20 字符 / 56 符号（去掉 `I O l o 0 1` 等易混淆字符，便于抄写）的口令，用
   `crypto.getRandomValues` + **拒绝采样**（256 不是 56 的整数倍，取模会有偏），一次性展示 + Copy +
@@ -125,6 +121,35 @@ pnpm --dir extension build
 - 仅由 `44f42f5..ccc7541` 这段**未发布**开发构建导出的包是以每安装 pepper 材料加密的：换安装后不可导入，
   在装有新构建的**同一** profile 上仍可导入（第二个候选）。这些构建未上过商店，无需对外说明。
 - `LEGACY_PBKDF2_SALT` 已随无调用方的 PIN-HMAC 死代码删除；`VITE_PBKDF2_SALT` 不再需要。
+
+### 备份格式 v2（2026-12-17 落地）
+
+v1 备份 `hex(JSON({salt,iv,encrypted}))` 有两个「不该活在一份多年存档里」的耦合：外层 KDF 恒为
+sealx-core 的 PBKDF2@100k 且**文件里没有任何字段声明迭代数**（因此永远不能提高，一提就作废全部旧文件），
+内层密钥 `SHA256('sealx-export-v1:'+sessionId+':'+host+':'+userId+':'+expire)` 把**一次性会话元数据（含精确
+过期时间）**焊进了文件；而且文件无法校验——把别的钱包的密文换进来照样能解密并导入错误的私钥。
+
+v2（`extension/src/entries/backup-v2.js`）逐条对应：
+- **明文 JSON**，不再 hex 包裹：`head -c 80` 必须能看到 `{"magic":"SEALX-EXP","formatVersion":2,…`，
+  「自描述」要能被人和未来的工具直接检查。
+- **KDF 参数随文件走**（`kdf.mode='pbkdf2-sha256'`、`kdf.iterations=600000`、`kdf.salt`）：读取方按文件
+  声明的迭代数解密，所以**提高工作因子从此只是「新文件用新值」**，不再作废存量——这正是 v1 时代做不到的。
+- **载荷是钱包本身** `{privateKey, address}`，只用恢复口令加密：没有 sessionId、没有 expire、没有 pepper。
+  刻意**不掺 address**：记录的 id 是 `SHA256(pin 材料)`，与地址无关，把文件绑到某个地址只会重新引入「从错误
+  的存储里按地址解密」的风险。
+- **头部被认证**（AES-GCM `additionalData` = magic|formatVersion|kdf.mode|kdf.iterations|kdf.salt|
+  plaintext|wallet.address），且解密出的 address 必须等于头部声明的：换密文、改地址、截断文件一律**拒绝**。
+  另有模块加载时的自检：若运行时未真正强制 `additionalData`，模块拒绝生成备份（否则整套防篡改都是摆设）。
+- **未知 magic/version/kdf.mode 是硬错误**（`unsupported-format`），不再像 v1 那样「换个口令再试一次」——
+  后者让损坏与密码错误无法区分，且每次错误都要多算约 3 倍 PBKDF2。
+
+导入侧（`backup-import.js`）**先按结构判定格式**（`classifyBackup`，零成本），再分派到唯一正确的解码器，
+并给出**可区分的结论**：`wrong-password` / `corrupted` / `unsupported-format`（取代过去一视同仁的
+"Temporary code error"）。三代全都继续可导入：v2 / v1（sha256 内层）/ md5 内层（v1 解码器内的有界回退）。
+两条必须记住的不变量：① 读 v1 文件时内层密钥必须用**文件自带**的 session 推导，绝不能用当前上下文的；
+② 导入落库的地址由 `getAddressByPin(pin)` 决定，**不采用文件里的地址**（`initializeSealx` 以已验证的 PIN
+材料建记录 id，因此伪造的载荷地址无法改变私钥落点）。导入 v1 文件时 UI 会明确提示：该文件不记录自己属于
+哪个钱包，完成导入会**替换**当前钱包。
 
 ### 决策记录
 

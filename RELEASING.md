@@ -86,6 +86,14 @@ an upgrade.
   wipes the whole key store **including tombstones** — that is intentional, since an import replaces
   the wallet and rolling back would resurrect a superseded private key — and a PIN reset deletes the
   old-material row rather than retiring it, so the previous PIN must keep working nowhere.
+- **Backups are now self-describing (v2).** Export writes
+  `{"magic":"SEALX-EXP","formatVersion":2,…}` — plain JSON with its own `kdf.mode`/`kdf.iterations`/
+  `kdf.salt`, its wallet address in the header (authenticated as AES-GCM additional data), and a
+  payload keyed by the recovery password alone. Import dispatches on the format BEFORE spending any
+  PBKDF2 and distinguishes wrong-password / damaged / from-a-newer-format. v1 files still import,
+  including the pre-`pkKdf` MD5 variant, and a v1 file is flagged to the user because it cannot say
+  which wallet it holds. Rollback note: a v2 backup is a NEW generation — an OLDER build cannot open
+  it, so keep the previous ZIP until the checklist below passes.
 - **Backups stay portable.** The export envelope is keyed with `hashPinLegacy(tpPin)`, i.e. the
   public-pepper material, which is identical on every installation. Keying it with the per-install
   pepper would have made a backup re-exported after the upgrade impossible to open after a reinstall
@@ -123,6 +131,9 @@ Pre-publish upgrade check (the side panel cannot be driven by Playwright — do 
    under 12 characters or with only two character classes. The clean-install import must succeed
    with the **generated** password, and importing the OLD backup must still succeed with its
    short (≥6) password — import has no minimum on purpose.
+   Also confirm the new file is the v2 shape (`head -c 80 sealx.key` shows `{"magic":"SEALX-EXP"`), and
+   that a deliberately wrong password reports the FILE as the problem (not the password): the old
+   behaviour sent people hunting for a good password when the file was fine.
 4. Click "Later" three times across logins: the 4th login must NOT interrupt, and Key Management must
    still show the badge entry point.
 5. Confirm a brand-new install on the new build provisions a pepper, creates a record under it, and
