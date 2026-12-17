@@ -58,6 +58,12 @@ export interface PrivateKeyStoreRecord {
     retired?: boolean
     retiredAt?: number
     /**
+     * Marks which inner-layer KDF this record's `encrypted` payload uses. Written as 'sha256-v1' on
+     * every record we create, so a reader can skip the legacy MD5 attempt instead of paying for it on
+     * a wrong key. Absent on rows written before the marker existed (= the legacy variant).
+     */
+    pkKdf?: 'sha256-v1' | 'md5-legacy'
+    /**
      * Which pepper derived this record's id/material:
      *  - 'install': per-install random pepper (current, default for new records).
      *  - 'public-legacy' (or undefined on pre-existing rows): the historical public pepper.

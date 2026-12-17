@@ -139,6 +139,9 @@ export const encodePrivateKey = async (
         iv: encryptedRecord.iv,         // IV for second layer encryption
         slat: salt1,                    // Salt for second layer key derivation
         kdfVersion: KDF_VERSION_CURRENT, // Decryption reads this to pick the right KDF
+        // Marks the inner key as the sha256 variant so readers skip the legacy MD5 attempt entirely
+        // (that retry costs a full extra inner-layer PBKDF2 per wrong key otherwise).
+        pkKdf: 'sha256-v1',
         pepperKind, // caller-declared: which pepper derived `pin`, and therefore this record's id
     };
     return storeRecord

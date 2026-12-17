@@ -138,13 +138,15 @@ test('a decoder that returns nothing is a miss, not a crash', async () => {
 
 test('the code list is the contract the panel switch is written against', () => {
     assert.deepEqual([...IMPORT_ERROR_CODES], ['unsupported-format', 'corrupted', 'wrong-password']);
-    // The panel must not grow a fourth case without this test noticing.
+    // The blanket message that said all three of those were the same thing must be gone: it is what
+    // sent people hunting for a password when the file was actually damaged.
     const IMPORT_TSX = readFileSync(
         new URL('../src/entries/popup/components/key-manage/import.tsx', import.meta.url), 'utf8',
     );
-    assert.equal(
-        /Temporary code error/.test(IMPORT_TSX),
-        true,
-        'sanity: this file still exists and still carries the old blanket message to replace',
-    );
+    assert.doesNotMatch(IMPORT_TSX, /Temporary code error/);
+    // And the translated verdict must reach the user: a legacy (v1) bundle cannot say which wallet it
+    // holds, so the login step has to warn before it replaces the current one.
+    assert.match(IMPORT_TSX, /result === 'v1'/);
+    assert.match(IMPORT_TSX, /legacyBundle/);
+    assert.match(IMPORT_TSX, /could not be opened/);
 });

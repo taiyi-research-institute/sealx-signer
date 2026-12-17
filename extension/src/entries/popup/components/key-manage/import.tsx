@@ -31,6 +31,9 @@ export const KeyImport = () => {
     const [isAuthing, setIsAuthing] = useState<boolean>(false)
 
     const setError = useErrorStore.use.setError()
+    // True when the verified file is a legacy (v1) bundle: it holds a wallet but not its address, so
+    // completing the import will REPLACE the current wallet without the file being able to say which.
+    const [legacyBundle, setLegacyBundle] = useState<boolean>(false)
     const [progressTitle, setProgressTitle] = useState<string>('')
     const [progressDesc, setProgressDesc] = useState('')
     const fileInputRef = useRef<HTMLInputElement | null>(null)
@@ -47,23 +50,28 @@ export const KeyImport = () => {
     }, [])
 
 
-    // Helper function to verify temp code and show PIN modal
+    // Helper function to verify the recovery password and show the login-PIN modal.
+    // `verifyTempCode` resolves to true (self-describing v2 bundle), 'v1' (a legacy bundle that does
+    // NOT declare which wallet it holds), or false (it did not open).
     const verifyAndShowPinModal = useCallback(async (sessionContent?: string) => {
         const contentToVerify = sessionContent || ecSession
         try {
             setProgressTitle('Verifying recovery password...')
             setProgressDesc('Please wait while we verify your recovery password.')
-            const isValid = await verifyTempCode(tpPin, contentToVerify)
-            if (isValid) {
+            const result = await verifyTempCode(tpPin, contentToVerify)
+            if (result) {
+                setLegacyBundle(result === 'v1')
                 setShowPinModal(true)
                 setError('') // Clear any previous error
             } else {
-                setError('Temporary code error')
+                // `false` means the FILE could not be used — damaged, or written by a newer format —
+                // not that the password was mistyped. Saying so stops people retyping a good password.
+                setError('This file could not be opened. It may be damaged, or it may need a newer version of SealX — please check that it is the backup file you exported.')
                 setTpPin('')
             }
         } catch (err) {
-            console.error('Temp code verification failed:', err)
-            setError('Temporary code verification failed')
+            console.error('Temp code verification failed:', err instanceof Error ? err.name : 'UnknownError')
+            setError('Recovery password verification failed. Please try again.')
             setTpPin('')
         }
     }, [ecSession, tpPin, setError])
@@ -200,8 +208,10 @@ export const KeyImport = () => {
             // here charged the throttle twice for one typo), and `initializeSealx` replaces the whole
             // wallet regardless of which pepper the previous record sat under.
             const res = await importKey(userPin, ecSession, tpPin)
-            if (res) {
-                setAddress(res)
+            if (res?.address) {
+                // The address is the one the PIN owns (getAddressByPin in the SW), never a value
+                // taken from the file — see the importKey contract in core/background.
+                setAddress(res.address)
                 setShowPinModal(false)
                 navigate('/login')
                 setSession(null)
@@ -352,7 +362,9 @@ export const KeyImport = () => {
             onSubmit={handleImportWithPin}
             onClose={() => setShowPinModal(false)}
             title='Enter Your Login PIN'
-            description='Please enter your 6-digit login PIN to import the key'
+            description={legacyBundle
+              ? 'Please enter the 6-character PIN for the wallet in this file. This is an older backup format: it does not record which wallet it holds, and completing the import will replace the wallet currently on this device.'
+              : 'Please enter the 6-digit login PIN to import the key'}
             processingText='Importing...'
             clickToType={clickToType}
             clickToTypeKey={clickToTypeKey}

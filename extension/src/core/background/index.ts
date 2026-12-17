@@ -230,19 +230,33 @@ export const setSessionTimeout = async (time: number): Promise<number> => {
  * @param ecSession The ecSession content from file
  * @returns Promise resolving to boolean indicating if verification succeeded
  */
-export const verifyTempCode = async (tpPin: string, ecSession: string): Promise<boolean> => {
-    return await sendMessage<boolean>({
+/**
+ * Verify the recovery password against a backup file.
+ * `true` — a v2 (or self-describing) bundle: it carries its own wallet address, so it is fully
+ *   identified. `'v1'` — a legacy bundle: it holds a wallet but NOT its address, so the caller must
+ *   warn before the login step overwrites the current wallet. `false` — it did not open.
+ */
+export const verifyTempCode = async (tpPin: string, ecSession: string): Promise<boolean | 'v1'> => {
+    return await sendMessage<boolean | 'v1'>({
         tpPin: await hashPin(tpPin),
-        // Old bundles were keyed with the legacy public-pepper material; send it too so import
-        // still works until the pepper-free v2 format ships.
+        // Old bundles were keyed with the legacy public-pepper material; send it too so both
+        // generations keep importing.
         tpPinLegacy: hashPinLegacy(tpPin),
         ecSession,
     }, SealxTopic.VERIFY_TEMP_CODE)
 }
 
-export const importKey = async (pin: string, ecSession: string, tpPin: string): Promise<string> => {
+/**
+ * Complete a backup import. The SW verifies the login PIN (`checkPin`) before decoding, derives the
+ * record id from that PIN and resolves the wallet address itself — so the address returned here is
+ * the one the pin owns, NOT a value taken from the file.
+ * @returns the imported wallet address and which format generation the file was
+ */
+export const importKey = async (
+    pin: string, ecSession: string, tpPin: string,
+): Promise<{ address: string, format: 'v2' | 'v1' }> => {
     const [pinMaterial, tpMaterial] = await Promise.all([hashPin(pin), hashPin(tpPin)])
-    return await sendMessage<string>({
+    return await sendMessage<{ address: string, format: 'v2' | 'v1' }>({
         pin: pinMaterial,
         legacyPin: hashPinLegacy(pin),
         ecSession,

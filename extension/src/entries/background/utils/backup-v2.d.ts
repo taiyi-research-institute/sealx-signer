@@ -7,6 +7,13 @@ export declare const BACKUP_PLAINTEXT: 'wallet-json';
 export declare const MIN_BACKUP_ITERATIONS: number;
 export declare const MAX_BACKUP_ITERATIONS: number;
 
+/** The v1 inner-layer key prefix; readers AND v2 re-exporters must agree on it. */
+export declare const BACKUP_INNER_V1_PREFIX: 'sealx-export-v1';
+/** The exact string v1 hashed for its inner-layer key (SHA256 of this, hex). */
+export declare function v1InnerKeyMaterial(session: {
+    sessionId?: string; host?: string; userId?: string; expire?: number;
+}): string;
+
 /** Stable cross-bridge error codes. */
 export type BackupErrorCode =
     | 'unsupported-format'
@@ -48,8 +55,8 @@ export declare function encodeBackupV2(options: EncodeBackupV2Options): Promise<
 /** Decrypt and verify a v2 file; resolves only when the payload address matches the header. */
 export declare function decodeBackupV2(serialized: string, passwordMaterial: string): Promise<BackupV2Payload>;
 
-/** True when an error came from this module's decoders. */
-export declare function isBackupError(err: unknown): boolean;
+/** True when an error came from this module's decoders (a type predicate, so callers can read `.code`). */
+export declare function isBackupError(err: unknown): err is BackupError;
 
 /** Stable code for anything that came out of decoding (defaults to 'corrupted'). */
 export declare function backupErrorCode(err: unknown): BackupErrorCode;

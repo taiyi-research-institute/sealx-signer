@@ -73,15 +73,22 @@ test('only the security-upgrade screen runs the pepper migration', () => {
 
 // ---- 4. a backup you cannot open elsewhere is not a backup ----
 
-test('the bundle is keyed with install-independent material', () => {
-    assert.match(EXPORT, /encodeSession\(hashPinLegacy\(recoveryPassword\), updatedSession\)/);
+test('the v2 bundle key stays install-independent (the pepper never enters the file)', () => {
+    // `hashPin` mixes in the per-install pepper, which would make the file un-openable after a
+    // reinstall or on another machine — the whole reason the envelope is keyed with `hashPinLegacy`.
+    assert.match(EXPORT, /encodeSession\(hashPinLegacy\(recoveryPassword\), /);
     assert.doesNotMatch(EXPORT, /encodeSession\(await hashPin\(/);
+    // And the key goes into the self-describing envelope, not the shared session template that still
+    // carries sessionId/expire (which is now used ONLY by the legacy reader inside helper.ts).
+    assert.match(EXPORT, /encodeBackupV2\(\{/);
+    assert.match(EXPORT, /passwordMaterial: envelopeKey/);
+    assert.match(EXPORT, /address: session!\.address/);
 });
 
 test('import tries the install-independent candidate first, in both bundle paths', () => {
     // Comments between the call and the array are the point of the next line — strip them first.
     const code = BG.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
-    const calls = [...code.matchAll(/decodeBundleWithMaterials\(\s*\[([^\]]+)\]/g)].map((m) => m[1]);
+    const calls = [...code.matchAll(/decodeBackupWithMaterials\(\s*\[([^\]]+)\]/g)].map((m) => m[1]);
     assert.equal(calls.length, 2, 'VERIFY_TEMP_CODE and IMPORT_KEY both dispatch by candidate');
     for (const c of calls) {
         assert.match(c, /^\s*request\.payload\.tpPinLegacy,\s*request\.payload\.tpPin\s*$/);

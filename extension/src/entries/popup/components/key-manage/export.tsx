@@ -7,7 +7,9 @@ import Warning from '@assets/svg/warning.svg?react'
 import CloseEye from '@assets/svg/close-eye.svg?react'
 import OpenEye from '@assets/svg/open-eye.svg?react'
 import { useRequestContext } from "@src/hooks/useRequestContextHook"
-import { encodeSession } from "@src/core/utils/helper"
+import type { SealxSession } from "sealx-core"
+import { decodeSessionPrivateKey, encodeSession } from "@src/core/utils/helper"
+import { encodeBackupV2 } from "@src/entries/background/utils/backup-v2"
 import { hashPinLegacy, pkHex, recordSecurityPrompt } from "@src/core/background"
 import copy from 'copy-text-to-clipboard'
 import { useErrorStore, useSuccessStore } from "@src/core/state"
@@ -240,28 +242,39 @@ export const KeyExport = () => {
                 return
             }
 
-            // 2. 创建新的session对象，包含pk字段
+            // 2. Carry the exported record as the session's `pk`, marked as the sha256 inner variant
+            // so its reader never attempts the legacy MD5 retry.
             const updatedSession = {
                 ...session!,
                 pk: encryptedPk,
-                // Marks which inner KDF this bundle uses. decodeSessionPrivateKey
-                // (core/utils/helper.ts:39) only skips its MD5-era fallback when this is set;
-                // without it every wrong password pays ~1.9M extra PBKDF2 rounds (sha256 inner
-                // attempt + md5 attempt) and the fallback can never be retired.
                 pkKdf: 'sha256-v1' as const,
             }
 
-            // 3. 使用临时密码加密更新后的session
+            // 3. Wrap the key into a self-describing v2 backup.
             //
-            // The bundle key MUST be install-independent. `hashPin` mixes in the per-install pepper,
-            // which would make this backup un-openable on any other installation (reinstall, new
-            // machine, profile loss) — i.e. a pepper upgrade would silently turn the user's only
-            // backup into trash. The pepper was never part of the backup's security anyway: the
-            // recovery password is the secret, and PBKDF2+the outer cipher are what protect it.
-            // `hashPinLegacy` derives from the public constant, so it is deterministic everywhere and
-            // matches what every pre-rotation bundle was keyed with — old and new files both resolve
-            // through VERIFY_TEMP_CODE's legacy candidate.
-            const encoded = await encodeSession(hashPinLegacy(recoveryPassword), updatedSession)
+            // `session.pk` is the record encrypted under the v1 INNER scheme, which is keyed from
+            // one-time session metadata AND the wallet address — so it has to be opened HERE, in the
+            // panel, where that session lives (the background only sees material). Once opened, the
+            // key is re-wrapped with the recovery password ALONE: no session ids, no expiry, and no
+            // `address` (a record's id is SHA256(pin material) regardless of address, so binding the
+            // file to one would only re-create the open-from-the-wrong-store hazard the record layer
+            // already protects against).
+            const privateKey = await decodeSessionPrivateKey(updatedSession)
+            if (!privateKey) {
+                setError('Export failed: no private key found for this PIN.')
+                return
+            }
+
+            // The envelope password is `encodeSession(hashPinLegacy(pw), {})` — the same
+            // install-independent material every existing backup is keyed with. `hashPin` mixes in the
+            // per-install pepper and would make this file un-openable after a reinstall; the pepper
+            // never enters the backup. The empty session is just the string form the KDF expects.
+            const envelopeKey = await encodeSession(hashPinLegacy(recoveryPassword), {} as SealxSession)
+            const encoded = await encodeBackupV2({
+                privateKey,
+                address: session!.address,
+                passwordMaterial: envelopeKey,
+            })
 
             if (exportMethod === 'local') {
                 // 本地导出

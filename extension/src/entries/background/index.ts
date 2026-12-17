@@ -30,6 +30,9 @@ import {
 } from "./state";
 import { ensureInstallPepper } from "./utils/install-pepper";
 import { decodeSession, decodeSessionPrivateKey, sessionKey } from "@src/core/utils/helper";
+import { decodeAnyBackup } from "./utils/backup-import";
+import { classifyBackup, decodeBackupV2, isBackupError } from "./utils/backup-v2";
+import { DataCorruptedError } from "sealx-core";
 import { sessionStore } from "@src/core/state";
 import { TabManager, type Eip712Struct } from "sealx-core";
 import { requestCache } from "@src/core/request-cache";
@@ -663,13 +666,16 @@ messager.on(SealxTopic.IMPORT_KEY, async (request: SealxRequest<{
         throw new Error('PIN code error')
     }
 
-    const { privateKey } = await decodeBundleWithMaterials(
+    const decoded = await decodeBackupWithMaterials(
         // Same order as VERIFY_TEMP_CODE: install-independent (legacy-pepper) material first.
         [request.payload.tpPinLegacy, request.payload.tpPin],
         request.payload.ecSession,
     )
-    if (privateKey) {
-        const res = await initializeSealx(request.payload.pin, privateKey)
+    if (decoded.ok) {
+        // Note: the backup's own address is deliberately NOT used. `initializeSealx` derives the
+        // record id from THIS verified PIN, and the panel shows the address the pin resolves to —
+        // so a crafted payload address could never redirect where the key lands.
+        const res = await initializeSealx(request.payload.pin, decoded.privateKey)
         if (!res) {
             throw new Error('Import key failed')
         }
@@ -678,42 +684,57 @@ messager.on(SealxTopic.IMPORT_KEY, async (request: SealxRequest<{
         revokeAllSessionSecrets()
         state.clearAllSession()
         clearAllSessionRuntimeState()
-        return res.address
+        // `format` is informational: v1 = "the file did not declare its wallet", never a redirect.
+        return { address: res.address, format: decoded.format }
     }
     throw new Error('Import key failed')
 })
 
 /**
- * Try to decode an export bundle with the given candidate tpPin materials, in order.
- * After the pepper moved to a per-install value, bundles exported earlier are keyed with the
- * legacy public-pepper material, so both must be attempted until v2 (pepper-free) backups land.
- * Returns the first (session, privateKey) that yields a private key, or the last decode error.
- * @param {string[]} materials
- * @param {string} ecSession
+ * Map a decoder error onto a backup verdict. `DataCorruptedError` is the marker the v1 path uses for
+ * "the file is broken", as opposed to "the recovery password did not open it" — the distinction the
+ * old single-message UX could not make.
  */
-const decodeBundleWithMaterials = async (
+const classifyDecoderError = (err: unknown): 'unsupported-format' | 'corrupted' | null => {
+    if (err instanceof DataCorruptedError) return 'corrupted'
+    if (isBackupError(err)) {
+        if (err.code === 'unsupported-format') return 'unsupported-format'
+        if (err.code === 'corrupted' || err.code === 'address-mismatch') return 'corrupted'
+    }
+    return null
+}
+
+/**
+ * Decode any supported backup generation with the given candidate tpPin materials, in order.
+ *
+ * The format is decided structurally first (utils/backup-import.js), so only the right decoder runs
+ * and a damaged or foreign file is never treated as a password guess. Both materials are tried
+ * because pre-rotation bundles are keyed with the install-independent public-pepper material and
+ * post-rotation ones in the same way, while the short-lived builds that keyed exports with the
+ * per-install pepper remain a second candidate.
+ *
+ * @param materials candidate recovery-password materials (raw hashes, never passwords)
+ * @param ecSession the backup file's contents
+ */
+const decodeBackupWithMaterials = async (
     materials: Array<string | undefined>,
     ecSession: string,
-): Promise<{ session: Awaited<ReturnType<typeof decodeSession>> | null; privateKey: string | null; error?: unknown }> => {
-    let lastError: unknown = null
-    for (const material of materials) {
-        if (!material) continue
-        try {
-            const session = await decodeSession(material, ecSession)
-            const privateKey = await decodeSessionPrivateKey(session)
-            if (privateKey) return { session, privateKey }
-        } catch (error) {
-            lastError = error
-        }
-    }
-    return { session: null, privateKey: null, error: lastError }
-}
+): ReturnType<typeof decodeAnyBackup> => decodeAnyBackup(ecSession, materials, {
+    classify: classifyBackup,
+    classifyError: classifyDecoderError,
+    decodeV2: (text, material) => decodeBackupV2(text, material),
+    decodeV1: async (text, material) => {
+        const session = await decodeSession(material, text)
+        const privateKey = await decodeSessionPrivateKey(session)
+        return { privateKey: privateKey ?? '', address: session.address }
+    },
+})
 
 messager.on(SealxTopic.VERIFY_TEMP_CODE, async (request: SealxRequest<{
     tpPin: string,
     tpPinLegacy?: string,
     ecSession: string
-}>) => {
+}>): Promise<boolean | 'v1'> => {
     if (!isPanelOrigin(request)) {
         throw new Error('Request rejected: sensitive operations must originate from the SealX panel.')
     }
@@ -721,7 +742,7 @@ messager.on(SealxTopic.VERIFY_TEMP_CODE, async (request: SealxRequest<{
     // attempt accounting (the PIN throttle only covers getPrivateKey/getAddressByPin), and each
     // miss costs ~1.9M PBKDF2 rounds. `locked` throws before we spend the work.
     await assertBundleNotLocked()
-    const { privateKey } = await decodeBundleWithMaterials(
+    const decoded = await decodeBackupWithMaterials(
         // Legacy (public-pepper) material FIRST: it is install-independent, so it is what current
         // exports are keyed with and what a bundle from any other machine can resolve to. The
         // install-pepper candidate stays second only for bundles written by the short-lived builds
@@ -730,11 +751,18 @@ messager.on(SealxTopic.VERIFY_TEMP_CODE, async (request: SealxRequest<{
         [request.payload.tpPinLegacy, request.payload.tpPin],
         request.payload.ecSession,
     )
-    if (privateKey) {
+    if (decoded.ok) {
+        // A success clears any accumulated failures for this bundle.
         await recordBundleSuccess()
-        return true
+        // Only a legacy bundle is reported: the v1 shape has no wallet address in it, so the panel
+        // must be able to warn "this file does not say which wallet it holds" before the login step
+        // overwrites anything. A v2 bundle carries a verified address, so there is nothing to warn.
+        return decoded.format === 'v1' ? 'v1' : true
     }
-    await recordBundleFailure()
+    // Throttle accounting applies to the LEGACY path only: a v2 bundle lets the panel distinguish a
+    // structurally-broken or foreign file from a wrong password, so charging a guess for something
+    // that never derived a key would spend the user's attempt budget on nothing.
+    if (decoded.code === 'wrong-password') await recordBundleFailure()
     return false
 })
 

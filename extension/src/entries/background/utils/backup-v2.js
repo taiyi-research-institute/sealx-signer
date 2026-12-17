@@ -53,6 +53,24 @@ export const BACKUP_ITERATIONS = 600_000
 /** What the ciphertext contains. Stated so a future reader can refuse what it does not understand. */
 export const BACKUP_PLAINTEXT = 'wallet-json'
 
+/**
+ * The v1 inner-layer key prefix. v1 welded session metadata into the key an export's record was
+ * encrypted under, so READERS of v1 must reproduce it exactly — including v2 EXPORTERS, who have to
+ * open a v1-shaped record before they can re-wrap its key into a session-free envelope.
+ *
+ * It lives here, with the format, rather than in the code that happens to call it: that is what makes
+ * "v1 can still be opened" a format property instead of two implementations that must agree by luck.
+ */
+export const BACKUP_INNER_V1_PREFIX = 'sealx-export-v1'
+
+/**
+ * The exact string v1 hashed for its inner-layer key (SHA256 of this, hex).
+ * @param {{sessionId?: string, host?: string, userId?: string, expire?: number}} session
+ * @returns {string}
+ */
+export const v1InnerKeyMaterial = (session) =>
+    `${BACKUP_INNER_V1_PREFIX}:${session?.sessionId}:${session?.host ?? ''}:${session?.userId ?? ''}:${session?.expire}`
+
 export const MIN_BACKUP_ITERATIONS = 10_000
 export const MAX_BACKUP_ITERATIONS = 10_000_000
 
