@@ -8,23 +8,6 @@
 // how the SDK's gesture bridge gets a real user click to call chrome.sidePanel.open(). A programmatic
 // call to the SDK from a non-gesture context CANNOT open the panel — the browser rejects it.
 (function () {
-  const SDK = window.SealX;
-  if (!SDK) {
-    alert('SDK bundle missing: run `npm run build:page-sdk` (or `node test/page/build-sdk.mjs`), then reload.');
-    return;
-  }
-
-  const {
-    initSealx, connectSealx, bindSealx, signBySealx, closeSealx,
-    isSealxActive, isSessionAvailable, checkSealx,
-    onLocateElement, registerLocatableKeys, onPanelClose,
-  } = SDK;
-
-  // ---- state ----------------------------------------------------------------
-  // A fresh userId per page load keeps each run a clean account (mirrors the SDK demo intent).
-  const userId = `user-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  document.getElementById('userId').textContent = userId;
-
   const $ = (id) => document.getElementById(id);
   const logEl = $('log');
 
@@ -38,6 +21,68 @@
   function escapeHtml(s) {
     return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
+
+  // ---- toasts ----------------------------------------------------------------
+  // Never a native alert(): a browser dialog is modal, ugly, and unfalsifiable once dismissed.
+  // These stack in a corner, persist when they carry an error, auto-dismiss otherwise, and the
+  // message goes in via textContent — no HTML interpolation.
+  function toast(msg, kind = '') {
+    const el = document.createElement('div');
+    el.className = 'toast' + (kind ? ' ' + kind : '');
+    el.setAttribute('role', kind === 'err' ? 'alert' : 'status');
+    const text = document.createElement('span');
+    text.className = 'msg';
+    text.textContent = msg;
+    const x = document.createElement('button');
+    x.className = 'x';
+    x.type = 'button';
+    x.setAttribute('aria-label', 'Dismiss');
+    x.textContent = '✕';
+    let timer = null;
+    const dismiss = () => {
+      if (timer) clearTimeout(timer);
+      el.classList.add('out');
+      setTimeout(() => el.remove(), 240);
+    };
+    x.addEventListener('click', dismiss);
+    el.append(text, x);
+    $('toasts').appendChild(el);
+    if (kind !== 'err') timer = setTimeout(dismiss, kind === 'ok' ? 4000 : 7000);
+    return el;
+  }
+
+  // ---- SDK presence ----------------------------------------------------------
+  // sealx-sdk.js is generated (git-ignored). If it is missing, say exactly what to run and how to
+  // recover — do not die behind a modal.
+  const SDK = window.SealX;
+  if (!SDK) {
+    $('sdkMissing').hidden = false;
+    $('btnRetrySdk').addEventListener('click', () => location.reload());
+    $('btnClearLog').addEventListener('click', () => { logEl.innerHTML = ''; });
+    for (const id of ['btnActive', 'btnSealx', 'btnSession', 'btnPanelClose', 'btnInit', 'btnConnect',
+      'btnClose', 'btnBind', 'btnSign', 'btnBatch', 'btnSignNoUser']) {
+      const b = $(id);
+      if (b) {
+        b.disabled = true;
+        b.title = 'SealX SDK bundle not loaded — run npm run build:page-sdk';
+      }
+    }
+    log('page ready, but sealx-sdk.js did not load', 'err');
+    toast('SDK bundle missing — run `npm run build:page-sdk` in the repo root, then press Retry.', 'err');
+    return;
+  }
+
+  const {
+    initSealx, connectSealx, bindSealx, signBySealx, closeSealx,
+    isSealxActive, isSessionAvailable, checkSealx,
+    onLocateElement, registerLocatableKeys, onPanelClose,
+  } = SDK;
+
+  // ---- state ----------------------------------------------------------------
+  // A fresh userId per page load keeps each run a clean account (mirrors the SDK demo intent).
+  const userId = `user-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  $('userId').textContent = userId;
+
   function setStatus(msg) { $('status').textContent = msg; log(msg); }
   function showOut(el, text, ok) {
     el.hidden = false;
@@ -48,6 +93,7 @@
     const msg = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
     setStatus(`${where} failed — ${msg}`);
     log(`${where} error: ${msg}`, 'err');
+    toast(`${where} failed — ${msg}`, 'err');
     console.error(where, e);
   }
 
@@ -213,6 +259,7 @@
       showOut(out, pk, true);
       setStatus(`bindSealx → ${String(pk).slice(0, 24)}…`);
       log('bindSealx ok', 'ok');
+      toast('Public key bound', 'ok');
     } catch (e) { showOut(out, String(e), false); fail('bindSealx', e); }
   });
 
@@ -231,6 +278,7 @@
       showOut(out, JSON.stringify(res, null, 2), !!sig);
       setStatus(sig ? `signed: ${sig.slice(0, 24)}…` : 'no signature returned');
       log(sig ? 'signBySealx ok' : 'signBySealx returned no signature', sig ? 'ok' : 'err');
+      toast(sig ? 'Signed — signature returned' : 'No signature returned', sig ? 'ok' : 'err');
     } catch (e) { showOut(out, String(e), false); fail('signBySealx', e); }
   });
 
@@ -253,6 +301,7 @@
       showOut(out, JSON.stringify(results, null, 2), results.length > 0);
       setStatus(`batch → ${results.length} results`);
       log(`batch sign ok (${results.length} results)`, 'ok');
+      toast(`Batch signed — ${results.length} results`, 'ok');
     } catch (e) { showOut(out, String(e), false); fail('batch signBySealx', e); }
   });
 

@@ -92,7 +92,8 @@ checksum, so it can never trip that — use it in fixtures.
   Rebuild, reload the extension, and use the local server.
 - **Bind/Sign button does nothing** — the extension content script isn't running on this page.
   Check `chrome://extensions` → the extension is enabled, and this page is `http://127.0.0.1`.
-- **`SDK bundle missing` alert** — run `npm run build:page-sdk`, then reload.
+- **The red "SDK bundle not loaded" banner** — the page shows an in-page banner (never a browser
+  alert) and disables the SDK buttons. Run `npm run build:page-sdk`, then press **Retry**.
 - **The panel opens but shows nothing to approve** — the account/session isn't set: run
   `initSealx` then `connectSealx` first (section 2), and bind at least once (section 3).
 - **Signature never returns** — approve in the panel and press the panel's **Sign** confirm; the
