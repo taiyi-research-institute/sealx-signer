@@ -70,7 +70,7 @@ const verifySensitiveAuth = async (request: SealxRequest) => {
     // On a storage read failure, fall back to an empty Set: we lose replay detection for
     // THIS call only, but HMAC/session/freshness checks still run — fail-closed for
     // authenticity, best-effort for replay (and soak must never reject on a hiccup).
-    let seen = new Set()
+    let seen: Set<string> = new Set()
     try {
         seen = await nonceStore.asSet(now)
     } catch (e) {

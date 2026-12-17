@@ -29,7 +29,7 @@ npx playwright install chromium   # one-time: fetch the browser playwright expec
 npm run test:e2e              # runs test/e2e/bind-sign.e2e.mjs (playwright, node --test)
 ```
 
-`npm test` remains the fast unit suite (111 tests) and does **not** include the E2E.
+`npm test` remains the fast unit suite (354 tests) and does **not** include the E2E.
 
 ## Manual verification checklist
 
@@ -89,10 +89,16 @@ Notes on the auth secret:
 
 ## Known release follow-ups
 
-- **Batch `.d.ts` / `allowJs` cleanup** for plain-`.js` imports from TS. In particular,
-  adding `src/providers/panel-identity.d.ts` would eliminate the TS7016 errors in
-  `src/entries/popup/components/bind-pubkey/index.tsx`, `.../login/index.tsx` and
-  `src/providers/RequestContextProvider.tsx`, and let the `@ts-expect-error` and
-  `as unknown as` casts in the bind page collapse to real types.
-- **Add a `typecheck` script / CI gate.** The build is esbuild-based and does **not**
-  typecheck, so TS regressions can slip through into `dist`.
+Both items originally tracked here are now resolved:
+
+- **`.d.ts` coverage for plain-`.js` modules — done.** The bind/sign plan's new plain-JS
+  modules (`providers/panel-identity`, `providers/startup-request`,
+  `entries/background/utils/{auth-store,nonce-store,stamp-request,verify-request-auth,bind-guard,user-record}`,
+  `core/state/auth-secret-util`) and the pre-existing `pin-throttle` now ship hand-written
+  `.d.ts`, so every `import` from TS typechecks. This dropped the whole `TS7016` batch (and
+  the `@ts-expect-error` in the bind page) from the typecheck baseline (100 → 85 errors).
+  The one remaining `as unknown as BindFailure | null` cast in `bind-pubkey/index.tsx` is a
+  deliberate narrowing of the untyped `bindKey()` return value, **not** a missing declaration.
+- **Typecheck CI gate — done.** The esbuild build still does not typecheck, but
+  `npm run typecheck:gate` (a committed-baseline ratchet over `tsc --noEmit`) now runs in CI
+  at `.github/workflows/security.yml`.

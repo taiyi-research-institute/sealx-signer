@@ -5,9 +5,6 @@ import { useRequestContext } from "@src/hooks/useRequestContextHook"
 import { useSessionStore } from '@src/core/state';
 import { bindKey, closeWindow } from "@src/core/background"
 import messager from "@src/core/messager"
-// panel-identity is plain ESM shipped without a .d.ts (same TS7016 baseline as the
-// login page and RequestContextProvider importers); suppression is scoped to this line.
-// @ts-expect-error -- no declaration file for the plain-JS provider module
 import { resolveBindIdentity } from "@src/providers/panel-identity"
 import Button from "@src/components/button"
 
