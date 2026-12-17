@@ -14,6 +14,7 @@
     "type": "commonjs",
     "main": "index.js",
     "scripts": {
+        "build:packages": "pnpm -r build",
         "test": "test",
         "prepare": "bash scripts/security/install-hooks.sh",
         "changeset": "changeset",

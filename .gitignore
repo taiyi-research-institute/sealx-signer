@@ -13,9 +13,13 @@ yarn.lock
 dist/
 */dist/
 **/dist/
-!packages/sealx-sdk/dist/
-!packages/sealx-core/dist/
-!packages/sealx-message/dist/
+# packages/*/dist is intentionally NOT tracked. The packages are linked (a node_modules symlink to
+# the package dir) and their `exports`/`main`/`module` point at dist/, so anything that imports them
+# BY NAME at runtime — the unit-test runner, the packages' cross-imports, and published consumers —
+# loads the build output; the extension's own vite build aliases these names to `src`, so this file
+# is not needed for it. The dist is reproduced from source by the `build:packages` script, which the
+# unit-test and release-packages workflows run before testing. Committing it meant CI could verify
+# one build while a local dev ran another.
 build/
 */build/
 **/build/

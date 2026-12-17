@@ -137,6 +137,19 @@ jobs:
       - name: Install (from committed lockfile)
         run: npm ci --no-audit --no-fund
 
+      # Tests import the sealx-* packages BY NAME (e.g. `from 'sealx-message'`). `npm ci` links them
+      # to ../packages/* from the lockfile, but their `exports`/`main` point at dist/, which npm ci
+      # does not build and which is no longer committed. Build the workspace here with pnpm (the
+      # workspace manager) so the test resolves the real output, reproduced from source instead of a
+      # committed copy that can drift from what a local dev built.
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '10'
+
+      - name: Build workspace packages
+        working-directory: .
+        run: pnpm run build:packages
+
       - name: Run unit tests (node --test)
         run: npm test
 
