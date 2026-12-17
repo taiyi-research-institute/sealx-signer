@@ -28,7 +28,9 @@ test('the panel arms/disarms the relay through storage.local', () => {
 });
 
 test('the content listener is scoped to the local area', () => {
-  assert.match(CONTENT, /chrome\.storage\.onChanged\.addListener\(\(changes, areaName\) => \{/);
+  // Match the registration, not the exact inline arrow — the handler is now a named function so it can
+  // be removed on context invalidation. The real invariant is the local-area guard asserted next.
+  assert.match(CONTENT, /chrome\.storage\.onChanged\.addListener\(/);
   assert.match(CONTENT, /if \(areaName !== 'local'\) return;/);
 });
 

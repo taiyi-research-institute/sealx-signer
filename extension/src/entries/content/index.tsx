@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import './style.css'
 import { SealX } from './SealX';
+import { contextAlive, safeSend, onContextDead } from './context-guard';
 
 const openSidePanel = (e: MouseEvent) => {
   console.log('[SealX] Click event:', e.target);
@@ -10,10 +11,12 @@ const openSidePanel = (e: MouseEvent) => {
   if (!target) return;
 
   armPinKeyRelay();
-  chrome.runtime.sendMessage({ type: 'open-side-panel' }).catch((err) => {
+  // safeSend marks the context dead if the extension was reloaded (a bare sendMessage throws
+  // synchronously then); undo the optimistic arm so the page is not left intercepting keystrokes.
+  if (!safeSend({ type: 'open-side-panel' })) {
     stopPinKeyRelay();
-    console.warn('[SealX] Failed to send open-side-panel:', err?.message);
-  });
+    console.warn('[SealX] Failed to send open-side-panel (extension context may be invalid)');
+  }
 };
 
 function injectScript(file: string) {
@@ -53,14 +56,15 @@ function isPinRelayKey(event: KeyboardEvent) {
 
 function handlePinKeyRelay(event: KeyboardEvent) {
     if (!isPinRelayKey(event)) return;
+    // With a dead context, bail BEFORE preventDefault — never hijack the user's typing over a
+    // connection that can no longer relay it.
+    if (!contextAlive()) return;
 
     event.preventDefault();
     event.stopImmediatePropagation();
 
     console.log('[CS:keydown] intercepted:', event.key);
-    chrome.runtime.sendMessage({ type: PIN_KEY_RELAY_MESSAGE, key: event.key }).catch((err) => {
-        console.warn('[CS:keydown] send failed:', err?.message);
-    });
+    safeSend({ type: PIN_KEY_RELAY_MESSAGE, key: event.key });
 }
 
 function armPinKeyRelay(stopOnPointerdown = true) {
@@ -176,20 +180,23 @@ observer.observe(document.documentElement, { childList: true, subtree: true });
 // 2. Password component in side panel → storage.local → onChanged(local) → here
 
 // Path 1: global keyboard shortcut (Ctrl/Cmd+Shift+K)
-chrome.runtime.onMessage.addListener((message: Record<string, unknown>) => {
+const onRuntimeMessage = (message: Record<string, unknown>) => {
+    if (!contextAlive()) return;
     if (message?.type === 'arm-pin-key-relay') {
         armPinKeyRelayForPanel();
     }
     if (message?.type === 'stop-pin-key-relay') {
         stopPinKeyRelay();
     }
-});
+};
+chrome.runtime.onMessage.addListener(onRuntimeMessage);
 
 // Path 2: storage.local broadcast (all content scripts on all tabs hear this).
 // Must be the LOCAL area: the background pins chrome.storage.session to TRUSTED_CONTEXTS, and at
 // that level content scripts have no session access and receive no session onChanged events — so
 // a session-based arm signal never reached them (the relay was silently dead).
-chrome.storage.onChanged.addListener((changes, areaName) => {
+const onStorageChanged = (changes: Record<string, chrome.storage.StorageChange>, areaName: string) => {
+    if (!contextAlive()) return;
     if (areaName !== 'local') return;
     if (changes.sealxArmKeyRelay) {
         const val = changes.sealxArmKeyRelay.newValue;
@@ -201,9 +208,11 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
             stopPinKeyRelay();
         }
     }
-});
+};
+chrome.storage.onChanged.addListener(onStorageChanged);
 
-window.addEventListener('message', (event) => {
+const onWindowMessage = (event: MessageEvent) => {
+  if (!contextAlive()) return;
   if (event.source !== window) return;
   if (event.data?.type === 'sealx-element-updated') {
     console.log('[SealX] Received element update message:', event.data);
@@ -218,4 +227,18 @@ window.addEventListener('message', (event) => {
       updatedElement.addEventListener('click', openSidePanel);
     }
   }
+};
+window.addEventListener('message', onWindowMessage);
+
+// The first chrome.* access that finds the context dead calls these, once — so a reloaded extension
+// leaves no throwing zombie behind. Each removal is best-effort: the accessors themselves can throw
+// against a dead context, so every one is guarded (and detached via try/catch, not by trusting
+// contextAlive to have caught every path).
+onContextDead(() => {
+  try { observer.disconnect(); } catch { /* already gone */ }
+  try { document.removeEventListener('click', openSidePanel); } catch { /* ignore */ }
+  try { window.removeEventListener('message', onWindowMessage); } catch { /* ignore */ }
+  try { chrome.runtime.onMessage.removeListener(onRuntimeMessage); } catch { /* ignore */ }
+  try { chrome.storage.onChanged.removeListener(onStorageChanged); } catch { /* ignore */ }
+  try { stopPinKeyRelay(); } catch { /* ignore */ }
 });
