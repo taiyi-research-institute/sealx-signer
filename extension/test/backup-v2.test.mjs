@@ -104,21 +104,38 @@ test('a swapped ciphertext is refused (this is what imported the wrong key befor
     });
     const mixed = parse(victim);
     mixed.cipher.ct = parse(attacker).cipher.ct;
+    // Now provably 'corrupted', not "wrong password": the whole-file integrity checksum no longer
+    // matches, so the damage is detected before any PBKDF2 round.
     await assert.rejects(
         () => decodeBackupV2(JSON.stringify(mixed), PW),
-        (e) => backupErrorCode(e) === 'wrong-password',
+        (e) => backupErrorCode(e) === 'corrupted',
     );
     // Positive control: the untouched file still opens, so the rejection above is about the splice.
     assert.deepEqual(await decodeBackupV2(victim, PW), { privateKey: PRIVATE_KEY, address: ADDRESS });
+});
+
+test('a single flipped ciphertext byte is reported as damaged, not as a wrong password', async () => {
+    // The case this exists for: a file damaged in transit must not make the user re-type a good
+    // password ("wrong password") or hunt for another file — it is provably the FILE.
+    const file = await encode();
+    const env = parse(file);
+    const ct = env.cipher.ct;
+    const flipped = ct.slice(0, ct.length - 2) + (ct.slice(-2) === 'AA' ? 'AB' : 'AA');
+    env.cipher.ct = flipped;
+    await assert.rejects(
+        () => decodeBackupV2(JSON.stringify(env), PW),
+        (e) => backupErrorCode(e) === 'corrupted',
+    );
 });
 
 test('an edited header address is refused instead of imported under the wrong identity', async () => {
     const file = await encode();
     const edited = JSON.parse(file);
     edited.wallet.address = '0xDead000000000000000000000000000000000999';
+    // The integrity checksum covers the address too, so the edit is caught up front as damage.
     await assert.rejects(
         () => decodeBackupV2(JSON.stringify(edited), PW),
-        (e) => backupErrorCode(e) === 'wrong-password',
+        (e) => backupErrorCode(e) === 'corrupted',
     );
 });
 

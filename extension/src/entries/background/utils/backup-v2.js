@@ -198,6 +198,44 @@ export const buildHeaderAad = (env) =>
         env.wallet?.address,
     ].join('|')
 
+// --- file integrity (a plain checksum, NOT authenticity) ---
+//
+// The canonical bytes over the WHOLE file: every field that must not change, including the ciphertext
+// (which the GCM additionalData above cannot cover — the ciphertext is computed FROM that AAD, so
+// binding the ciphertext into it would be circular). This is a SHA-256 CHECKSUM, not a MAC and not a
+// key: an attacker who edits the file can recompute it freely, so it decides NOTHING about security
+// (GCM still gates decryption, unchanged). Its only job is to let a DAMAGED file be told apart from a
+// wrong password: a byte-flipped or truncated ciphertext fails here as 'corrupted' BEFORE any PBKDF2
+// is spent, instead of surfacing as an indistinguishable "wrong password" after ~1.9M rounds.
+const buildIntegrityInput = (env) =>
+    [
+        env.magic,
+        env.formatVersion,
+        env.createdAt,
+        env.wallet?.address,
+        env.kdf?.mode,
+        env.kdf?.iterations,
+        env.kdf?.salt,
+        env.cipher?.alg,
+        env.cipher?.iv,
+        env.cipher?.ct,
+        env.plaintext,
+    ].join('|')
+
+const sha256Hex = async (str) =>
+    bytesToHex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str))))
+
+const computeBackupIntegrity = (env) => sha256Hex(buildIntegrityInput(env))
+
+const verifyIntegrity = async (env) => {
+    if (typeof env.integrity !== 'string' || !HEX_RE.test(env.integrity)) {
+        fail('corrupted', 'Backup has no integrity checksum.')
+    }
+    if ((await computeBackupIntegrity(env)) !== env.integrity.toLowerCase()) {
+        fail('corrupted', 'Backup integrity check failed — the file looks damaged.')
+    }
+}
+
 const isPlainObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 /**
@@ -270,7 +308,7 @@ export async function encodeBackupV2(opts) {
         new TextEncoder().encode(JSON.stringify({ privateKey, address })),
     )
 
-    return JSON.stringify({
+    const encoded = {
         magic: header.magic,
         formatVersion: header.formatVersion,
         createdAt: header.createdAt,
@@ -278,7 +316,11 @@ export async function encodeBackupV2(opts) {
         kdf: header.kdf,
         cipher: { alg: header.cipher.alg, iv: toB64(iv), ct: toB64(new Uint8Array(ct)) },
         plaintext: header.plaintext,
-    })
+    }
+    // A checksum over the whole file (see computeBackupIntegrity) so a later byte-flip or truncation
+    // is reported as 'corrupted' rather than as an unresolvable 'wrong-password'. Not security.
+    encoded.integrity = await computeBackupIntegrity(encoded)
+    return JSON.stringify(encoded)
 }
 
 /**
@@ -342,6 +384,12 @@ export async function decodeBackupV2(serialized, passwordMaterial) {
     // indistinguishable from a wrong password. (Nothing shorter can ever be written: the payload is
     // the JSON wallet, far longer than the tag.)
     if (ct.length < 16) fail('corrupted', `Ciphertext is too short to be authentic: ${ct.length} bytes`)
+
+    // Integrity (damage detection, NOT authenticity — see computeBackupIntegrity): a byte-flipped or
+    // truncated file is reported as 'corrupted' here, BEFORE the expensive key derivation, instead of
+    // surfacing as an indistinguishable wrong-password. A forged file that recomputes the checksum
+    // still fails GCM decryption below, so this adds no oracle.
+    await verifyIntegrity(env)
 
     const key = await deriveKey(passwordMaterial, env.kdf.salt, iterations)
     let plaintext
