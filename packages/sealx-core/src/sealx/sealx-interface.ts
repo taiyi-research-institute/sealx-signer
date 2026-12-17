@@ -32,9 +32,14 @@ export interface SealxSession {
     capabilityId?: string;
 
     /**
-     * Cryptographic public key associated with the session.
-     * Used for signing operations when no account is specified.
-     * Can be any key format supported by the implementation.
+     * Encrypted private-key record carried by the session.
+     *
+     * Despite the name, this is NOT a public key and NOT the wallet address. It is the session's
+     * `pk` as the background stores it and is consumed only by backup export
+     * (`extension/src/entries/popup/components/key-manage/export.tsx`), which decodes it with the
+     * session's PIN material. The wallet's public identity is `SealxAccount.pk` (the bound address),
+     * a different value. Typed `any` for backward compatibility — keep the name and type unchanged,
+     * it is part of the published SDK surface.
      */
     pk?: any;
 
@@ -71,6 +76,11 @@ export interface SealxAccount {
      */
     pk?: string;
 
+    /**
+     * Vestigial. The SDK only ever assigned `''` to it and no longer reads it (the old
+     * `newPk !== pk` mismatch guard in `signBySealx` was unreachable and has been removed).
+     * Kept optional for backward compatibility — do not remove or rename, it is published surface.
+     */
     newPk?: string
 }
 

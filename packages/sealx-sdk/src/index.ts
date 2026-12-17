@@ -502,7 +502,6 @@ export const bindSealx = async (userId?: string | number): Promise<string> => {
       ...sealxSigner.account,
       userId,
       pk: '',
-      newPk: '',
     };
   }
 
@@ -527,7 +526,6 @@ export const bindSealx = async (userId?: string | number): Promise<string> => {
       if (!res?.payload) {
         throw new Error('Failed to bind public key: No response payload received');
       }
-      sealxSigner.account.newPk = '';
       sealxSigner.account.pk = res.payload;
       await sealxSigner.initializeAccount(sealxSigner.account);
       closeSealx();
@@ -566,7 +564,6 @@ export const bindSealx = async (userId?: string | number): Promise<string> => {
  *   - Returns undefined only in error cases where SignException is thrown
  * @throws {SealxUnavailableException} If SealX extension is not installed or not active
  * @throws {SealxUninitializedException} If SealX plugin is not properly initialized
- * @throws {PkException} If there's a public key mismatch between current and registered keys
  * @throws {SignException} If signing fails or no payload is received from the extension
  * @throws {Error} For other unexpected errors during the signing process
  *
@@ -583,8 +580,6 @@ export const bindSealx = async (userId?: string | number): Promise<string> => {
  * } catch (error) {
  *   if (error instanceof SealxUnavailableException) {
  *     console.error('SealX extension is not available');
- *   } else if (error instanceof PkException) {
- *     console.error('Public key mismatch:', error.message);
  *   } else if (error instanceof SignException) {
  *     console.error('Signing failed:', error.message);
  *   } else {
@@ -623,7 +618,6 @@ export const signBySealx = async <T = unknown>(
       ...sealxSigner.account,
       userId,
       pk: '',
-      newPk: '',
     };
   }
   // Initialize if needed
@@ -634,9 +628,6 @@ export const signBySealx = async <T = unknown>(
   }
 
   messager.session = sealxSigner.session!;
-  if (sealxSigner.account?.newPk && sealxSigner.account.newPk !== sealxSigner.account.pk) {
-    throw new PkException('Public key mismatch - new key does not match registered key');
-  }
   try {
     if (Array.isArray(task)) {
       // For batch tasks, create an async generator that processes the stream
@@ -740,7 +731,6 @@ export const sendSignResponse = async (
       ...sealxSigner.account,
       userId,
       pk: '',
-      newPk: '',
     };
   }
   // Initialize if needed
