@@ -119,7 +119,8 @@ const defaultRandom = (length) => {
 }
 
 /** An unconditional self-test: if AES-GCM additionalData is not honoured, every byte of tamper
- *  evidence in this file is fiction. Run at module load rather than hoping. */
+ *  evidence in this file is fiction. Every v2 operation awaits {@link ensureAeadWorks} before it
+ *  touches AES-GCM, so a runtime that fails the probe still fails closed. */
 const REQUIRED_ROUND_TRIP = 'sealx-backup-v2-selftest-payload'
 const REQUIRED_SALT = '0123456789abcdef0123456789abcdef'
 async function assertAeadWorks() {
@@ -154,7 +155,16 @@ async function assertAeadWorks() {
         throw new Error(`backup-v2 requires WebCrypto AES-GCM: ${error?.message ?? error}`)
     }
 }
-await assertAeadWorks()
+// The probe CANNOT run as a top-level `await`: this module is reachable from the background service
+// worker, and Chrome forbids top-level await in SW scripts outright — the registration fails with
+// "Service worker registration failed. Status code: 3" and the WHOLE background (bind, sign, login)
+// never starts. So the probe is lazy: started on first v2 use, and its promise (including a
+// rejection — a runtime that fails this test fails every operation, not just the first) is shared.
+let aeadProbe = null
+const ensureAeadWorks = () => {
+    if (aeadProbe === null) aeadProbe = assertAeadWorks()
+    return aeadProbe
+}
 
 /** Error carrying a stable `code` from {@link BACKUP_ERROR_CODES}. */
 export class BackupError extends Error {
@@ -276,6 +286,7 @@ export function classifyBackup(serialized) {
  * @returns {Promise<string>} the file's text (JSON)
  */
 export async function encodeBackupV2(opts) {
+    await ensureAeadWorks()
     const privateKey = typeof opts?.privateKey === 'string' ? opts.privateKey : ''
     const address = typeof opts?.address === 'string' ? opts.address : ''
     const passwordMaterial = typeof opts?.passwordMaterial === 'string' ? opts.passwordMaterial : ''
@@ -332,6 +343,7 @@ export async function encodeBackupV2(opts) {
  * @throws {BackupError} code ∈ BACKUP_ERROR_CODES
  */
 export async function decodeBackupV2(serialized, passwordMaterial) {
+    await ensureAeadWorks()
     if (typeof passwordMaterial !== 'string' || !passwordMaterial) {
         fail('corrupted', 'No recovery password material supplied.')
     }
