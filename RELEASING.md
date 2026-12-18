@@ -10,7 +10,7 @@ Internal deps use the pnpm **`workspace:^`** protocol, so local builds always us
 local code, and `pnpm publish` rewrites `workspace:^` to the real `^x.y.z` at pack
 time. Versions + internal ranges are managed by [Changesets](https://github.com/changesets/changesets).
 
-## Normal flow (automated)
+## Normal flow (tag-triggered)
 
 1. **Record a change.** In the PR that makes a change affecting a package:
    ```bash
@@ -18,26 +18,39 @@ time. Versions + internal ranges are managed by [Changesets](https://github.com/
    ```
    Pick the package(s) and bump (patch/minor/major); write a summary. Commit the
    generated `.changeset/*.md` with the PR.
-2. **Merge to `main`.** CI (`.github/workflows/release-packages.yml`) opens (or
-   updates) a **"Version Packages"** PR that runs `changeset version` — bumping the
-   version(s) and updating internal dependency ranges as needed.
-3. **Merge the Version PR.** CI then runs `pnpm publish -r`, which publishes only the
-   changed packages **in dependency order** (core → message → sdk) and creates
-   `pkg@version` git tags.
+2. **After that PR is merged**, run the release helper locally (on `main`):
+   ```bash
+   pnpm run release:packages
+   ```
+   It applies the pending changesets (`changeset version` → bumps versions + updates
+   internal ranges), syncs the lockfile, bumps the umbrella version, commits, and pushes
+   the `packages-v<version>` tag.
+3. **CI takes it from there.** Pushing the tag triggers
+   `.github/workflows/release-packages.yml`, which builds the workspace and runs
+   `pnpm publish -r` — publishing only the packages whose version is **not yet on the
+   registry** (in dependency order: core → message → sdk) and creating `pkg@version` git tags.
 
-No manual version editing or dependency-range edits are needed — they are derived
-from the changesets.
+Publishing is **tag-triggered on purpose**: it never opens a pull request, so the org's
+"GitHub Actions may not create PRs" policy is irrelevant and **only the npm token is needed**
+(no PAT). `release-extension.yml` uses the same tag-triggered pattern.
+
+No manual version editing or dependency-range edits are needed — they are derived from the
+changesets.
 
 ## Manual / local
 
 ```bash
-pnpm changeset            # record a changeset
-pnpm run version-packages # apply bumps + update the lockfile (no publish)
-pnpm -r build             # build all packages from local sources
-pnpm run ci:publish       # pnpm publish -r (rewrites workspace:^) + changeset tag
+pnpm changeset              # record a changeset
+pnpm exec changeset version # apply bumps + update versions locally (no publish)
+pnpm -r build               # build all packages from local sources
+pnpm run release:packages   # changeset version + commit + tag + push (triggers CI)
+
+# or publish straight from a local machine with the npm token in the env
+# (no --provenance: that needs GitHub OIDC, which only exists in CI):
+NODE_AUTH_TOKEN=… pnpm publish -r --access public --no-git-checks
 ```
 
-`pnpm run ci:publish` needs an npm auth token (the **`CREGIS_KIT_NPM_TOKEN`** secret) and
+`pnpm publish -r` needs an npm auth token (the **`CREGIS_KIT_NPM_TOKEN`** secret) and
 publishes with `--provenance` (OIDC in CI). Dry-run a single package with:
 ```bash
 pnpm --filter sealx-sdk pack --pack-destination /tmp   # inspect the packed manifest
@@ -46,9 +59,10 @@ pnpm --filter sealx-sdk pack --pack-destination /tmp   # inspect the packed mani
 ## Prerequisites (one-time)
 
 - Repository secret **`CREGIS_KIT_NPM_TOKEN`** — an npm **automation token** with publish
-  rights to the three packages. (The name `NPM_TOKEN` was the historical secret; this repo
-  uses `CREGIS_KIT_NPM_TOKEN`, and the workflow's `NPM_TOKEN`/`NODE_AUTH_TOKEN` env both read
-  it, so the two consumption paths cannot drift.)
+  rights to the three packages. (The name `NPM_TOKEN` was the historical secret, kept only
+  because the old changesets/action flow read that env var for registry detection; the
+  tag-triggered flow runs `pnpm publish`, which authenticates via `NODE_AUTH_TOKEN` — set
+  from `CREGIS_KIT_NPM_TOKEN`.)
 - Repository secrets for the extension release: `CHROME_EXTENSION_ID`, `CHROME_CLIENT_ID`,
   `CHROME_CLIENT_SECRET`, `CHROME_REFRESH_TOKEN` (see `scripts/setup-cws-oauth.mjs`).
 - Provenance uses GitHub OIDC (`id-token: write` already set in the workflow) — no token
