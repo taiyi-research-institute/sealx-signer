@@ -7,6 +7,19 @@
 # Run manually:  scripts/security/install-hooks.sh
 set -euo pipefail
 
+# Never wire hooks in CI. The managed hooks are a LOCAL developer convenience;
+# the publish workflows run `pnpm install` (which fires package.json's `prepare`
+# → this script) and then `changesets/action` performs its OWN `git commit`. If
+# the hooks were installed here, that commit would fire the pre-commit secret
+# scan, which needs gitleaks and fails on the runner (no gitleaks on PATH) —
+# turning every Release Packages run red. CI enforcement is the server-side
+# `security.yml` workflow, which no local hook can bypass, so installing hooks in
+# CI adds only failure modes and zero coverage.
+if [ -n "${GITHUB_ACTIONS:-}" ] || [ -n "${CI:-}" ]; then
+    echo "• install-hooks: CI detected (GITHUB_ACTIONS=${GITHUB_ACTIONS:-} CI=${CI:-}) — skipping hook install (local-only convenience)." >&2
+    exit 0
+fi
+
 # Not a git checkout (e.g. an `npm pack` tarball or a CI artifact): nothing to do.
 if ! REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)"; then
     echo "• install-hooks: not a git repository — skipping hook install." >&2
