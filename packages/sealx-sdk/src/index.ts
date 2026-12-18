@@ -1,12 +1,12 @@
-import { SealxProvider, SealxSignTask, wait } from 'sealx-core';
+import { SealxProvider, type SealxSignTask, wait } from 'sealx-core';
 import { MessageChannel, MessagerManager, SealxTopic } from 'sealx-message';
 import PkException from './exceptions/PkException';
 import SignException from './exceptions/SignException';
 import SessionException from './exceptions/SessionException';
 import SealxUnavailableException from './exceptions/SealxUnavailableException';
 import SealxUninitializedException from './exceptions/SealxUninitializedException';
-import { MessageHandle } from 'sealx-message';
-import { SealxRequest } from 'sealx-message';
+import { type MessageHandle } from 'sealx-message';
+import { type SealxRequest } from 'sealx-message';
 
 export * from 'sealx-core';
 export * from 'sealx-message';

@@ -1,4 +1,4 @@
-import { SignContent } from "../eip712";
+import { type SignContent } from "../eip712";
 
 export interface SealxSession {
     /**

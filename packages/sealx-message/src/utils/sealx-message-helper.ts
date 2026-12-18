@@ -1,5 +1,5 @@
-import { Messager } from "../contracts";
-import { SealxResponse } from "../contracts/response";
+import { type Messager } from "../contracts";
+import { type SealxResponse } from "../contracts/response";
 import { SealxTopic } from "../enums";
 
 /**

@@ -1,20 +1,20 @@
 import {
-  Topic,
-  MessageHandle,
-  MessageListener,
-  Messager,
-  MessageSend,
+  type Topic,
+  type MessageHandle,
+  type MessageListener,
+  type Messager,
+  type MessageSend,
   TOPIC_PREFIX,
-  SealxRequest,
-  MessageReply,
-  MessageSendStream,
-  OffMessageListener,
-  SealxHeader,
-  MessageBeforeSendHook,
-  MessageAfterSendHook,
+  type SealxRequest,
+  type MessageReply,
+  type MessageSendStream,
+  type OffMessageListener,
+  type SealxHeader,
+  type MessageBeforeSendHook,
+  type MessageAfterSendHook,
 } from '../contracts';
 // import { Message } from "../contracts/message";
-import { SealxResponse } from '../contracts/response';
+import { type SealxResponse } from '../contracts/response';
 import { MessageChannel, SealxTopic } from '../enums';
 import { TabManager, type SealxSession, type SealxSigner } from 'sealx-core';
 

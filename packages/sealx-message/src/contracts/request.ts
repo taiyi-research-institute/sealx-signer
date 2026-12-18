@@ -1,6 +1,6 @@
 import { MessageChannel, SealxTopic } from "../enums"
-import { ConnectionRequestMessage, SealxHeader, SealxTopicEvent, SignTaskMessage, SignResponseMessage } from "./message"
-import { ReplyFunc } from "./messager"
+import { type ConnectionRequestMessage, type SealxHeader, type SealxTopicEvent, type SignTaskMessage, type SignResponseMessage } from "./message"
+import { type ReplyFunc } from "./messager"
 
 
 /**

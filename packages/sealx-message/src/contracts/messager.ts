@@ -1,8 +1,8 @@
-import { SealxSession } from 'sealx-core';
+import { type SealxSession } from 'sealx-core';
 import { MessageChannel, SealxTopic } from '../enums';
 import type { SealxHeader, Topic } from './message';
-import { SealxRequest } from './request';
-import { SealxResponse } from './response';
+import { type SealxRequest } from './request';
+import { type SealxResponse } from './response';
 type ReplyType = string | number | Object | Boolean | Record<string, any>;
 export interface ReplyFunc<R = ReplyType> {
   (res: R, end?: boolean): void;
