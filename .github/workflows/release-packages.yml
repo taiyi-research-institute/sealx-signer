@@ -8,7 +8,7 @@ name: Release Packages
 # built-in GITHUB_TOKEN from creating PRs, which is what the old changesets/action
 # Version-PR flow tripped over. This mirrors release-extension.yml.
 #
-# Flow (copyright-free, npm-token only):
+# Flow (PR-free, npm-token only):
 #   1. locally: `changeset version` bumps the packages, commit.
 #   2. locally: `pnpm run release:packages` bumps the umbrella version, tags
 #      `packages-v<v>`, and pushes the tag.

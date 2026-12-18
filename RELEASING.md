@@ -45,8 +45,9 @@ pnpm exec changeset version # apply bumps + update versions locally (no publish)
 pnpm -r build               # build all packages from local sources
 pnpm run release:packages   # changeset version + commit + tag + push (triggers CI)
 
-# or publish straight from a local machine with the npm token in the env:
-NODE_AUTH_TOKEN=… pnpm publish -r --access public --no-git-checks --provenance
+# or publish straight from a local machine with the npm token in the env
+# (no --provenance: that needs GitHub OIDC, which only exists in CI):
+NODE_AUTH_TOKEN=… pnpm publish -r --access public --no-git-checks
 ```
 
 `pnpm publish -r` needs an npm auth token (the **`CREGIS_KIT_NPM_TOKEN`** secret) and
