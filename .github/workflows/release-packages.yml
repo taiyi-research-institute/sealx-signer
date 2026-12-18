@@ -99,13 +99,28 @@ jobs:
       - name: Build all packages
         run: pnpm -r build
 
-      - name: Publish changed packages to npm
-        # `pnpm publish -r` skips packages whose current version is already on the
-        # registry, so this publishes ONLY the packages bumped by `changeset version`
-        # before the tag. Provenance uses GitHub OIDC (id-token: write) — no long-lived
-        # token for that path. `NODE_AUTH_TOKEN` authenticates the registry (setup-node's
-        # .npmrc reads it); the same secret is CREGIS_KIT_NPM_TOKEN (recorded + expiry-
-        # checked in scripts/ci-tokens.json).
-        run: pnpm publish -r --access public --no-git-checks --provenance
+      - name: Publish the released packages to npm
+        # Publish ONLY the packages named by the release (packages-v-latest.json, written
+        # by scripts/release-packages.mjs), via `pnpm --filter <pkg> publish`. This is
+        # important: a bare `pnpm publish -r` publishes EVERY version not yet on the
+        # registry, so a deliberate `sealx-core` release would sweep an unrelated
+        # unpublished version (e.g. a backlogged sealx-sdk) into npm. Scoping to the
+        # recorded names makes "only what you asked for" true. `pnpm publish` still skips
+        # a named package that is already on the registry, so a re-run publishes nothing.
+        # If packages-v-latest.json is absent (manual dispatch / older tag), fall back to
+        # the unscoped recursive publish.
+        # Provenance uses GitHub OIDC (id-token: write); `NODE_AUTH_TOKEN` (setup-node's
+        # .npmrc) authenticates the registry with CREGIS_KIT_NPM_TOKEN.
+        run: |
+          set -euo pipefail
+          if [ -f packages-v-latest.json ]; then
+            PKGS=$(node -e "console.log(require('./packages-v-latest.json').packages.join(' '))")
+            echo "Scoped publish (packages-v-latest.json): ${PKGS}"
+            args=(); for p in $PKGS; do args+=(--filter "$p"); done
+            pnpm "${args[@]}" publish --access public --no-git-checks --provenance
+          else
+            echo "No packages-v-latest.json; publishing every not-yet-published version."
+            pnpm publish -r --access public --no-git-checks --provenance
+          fi
         env:
           NODE_AUTH_TOKEN: ${{ secrets.CREGIS_KIT_NPM_TOKEN }}
