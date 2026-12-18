@@ -71,7 +71,7 @@ const SigningOverlay = ({ timeout, progress, onClose }: { timeout: boolean; prog
         </div>
     )
 }
-let previewWindow: chrome.windows.Window | null = null
+let previewWindow: chrome.windows.Window | null | undefined = null
 const onReview = async (preViewUrl: string) => {
     if (previewWindow) {
         await chrome.windows.remove(previewWindow.id!)

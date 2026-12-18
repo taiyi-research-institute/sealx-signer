@@ -82,7 +82,7 @@ export class TabManager implements ITabManager {
     private setupListeners(): void {
         if (!chrome?.tabs) return;
 
-        chrome.tabs.onActivated.addListener(async (tabInfo: chrome.tabs.TabActiveInfo) => {
+        chrome.tabs.onActivated.addListener(async (tabInfo: chrome.tabs.OnActivatedInfo) => {
             try {
                 const tab = await chrome.tabs.get(tabInfo.tabId);
                 if (this.tabs.findIndex(t => t.id === tab.id) === -1) {

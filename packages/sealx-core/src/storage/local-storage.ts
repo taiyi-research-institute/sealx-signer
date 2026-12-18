@@ -3,8 +3,12 @@ import { type StorageLike } from "./storage";
 
 export class LocalStorageWrapper implements StorageLike {
     private readonly isChromeExtension: boolean;
+    private db: string;
+    private table: string;
 
-    constructor(private db: string = '', private table: string = '') {
+    constructor(db: string = '', table: string = '') {
+        this.db = db;
+        this.table = table;
         this.isChromeExtension = typeof chrome !== 'undefined' &&
             typeof chrome.storage !== 'undefined' &&
             typeof chrome.storage.local !== 'undefined';
@@ -16,8 +20,8 @@ export class LocalStorageWrapper implements StorageLike {
         }) => {
             if (!changes[key] || changes[key]?.newValue === changes[key]?.oldValue)
                 return;
-            const newValue = changes[key]?.newValue;
-            const oldValue = changes[key]?.oldValue;
+            const newValue = changes[key]?.newValue as TValue;
+            const oldValue = changes[key]?.oldValue as TValue;
             callback(newValue, oldValue);
         };
         chrome.storage?.local?.onChanged?.addListener(listener);
@@ -44,7 +48,7 @@ export class LocalStorageWrapper implements StorageLike {
         if (this.isChromeExtension) {
             return new Promise((resolve) => {
                 chrome.storage.local.get([namespacedKey], (result) => {
-                    resolve(chrome.runtime.lastError ? null : (result[namespacedKey] ?? null));
+                    resolve(chrome.runtime.lastError ? null : (((result as Record<string, unknown>)[namespacedKey] ?? null) as T | null));
                 });
             });
         }
