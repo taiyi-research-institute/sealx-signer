@@ -160,6 +160,10 @@ an upgrade.
 
 Pre-publish upgrade check (the side panel cannot be driven by Playwright — do this by hand):
 
+> A tickable worksheet version of these steps — with a metadata header, per-step checkboxes, and the
+> code/test anchors — lives in [`docs/release-qa-checklist.md`](docs/release-qa-checklist.md). This
+> prose is the *why*; that document is what a tester runs and signs off against.
+
 1. Install the previous store version → initialize → sign once → export a backup.
 2. Load the new build over it → unlock with the SAME PIN (dual-material must find the old record;
    a *wrong* PIN must cost exactly ONE throttle attempt, not two) → confirm the Security Upgrade
