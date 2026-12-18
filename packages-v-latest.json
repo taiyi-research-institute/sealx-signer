@@ -1,0 +1,9 @@
+{
+  "tag": "packages-v0.0.2",
+  "packages": [
+    "sealx-core"
+  ],
+  "released": [
+    "sealx-core@1.1.0"
+  ]
+}
