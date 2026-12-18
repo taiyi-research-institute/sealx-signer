@@ -18,7 +18,7 @@
 //   npm run secrets:set                       # set everything present, in the repo's GH remote
 //   node scripts/set-github-secrets.mjs --dry-run
 //   node scripts/set-github-secrets.mjs --env=path/to/.env
-//   node scripts/set-github-secrets.mjs --only=CREGIS_KIT_NPM_TOKEN
+//   node scripts/set-github-secrets.mjs --only=SEALX_SIGNER_NPM_TOKEN
 //
 // After setting a ROTATED token, update its expiry in scripts/ci-tokens.json.
 import fs from 'node:fs';
@@ -32,7 +32,7 @@ const ROOT = path.resolve(HERE, '..');
 // Known CI credentials this repo's workflows consume. Keep in sync with ci-tokens.json and
 // the `${{ secrets.* }}` references in .github/workflows.
 const KNOWN_SECRETS = {
-  CREGIS_KIT_NPM_TOKEN: 'npm publish token (release-packages.yml)',
+  SEALX_SIGNER_NPM_TOKEN: 'npm publish token (release-packages.yml)',
   CHROME_EXTENSION_ID: 'Chrome extension id (release-extension.yml)',
   CHROME_CLIENT_ID: 'Google OAuth client id (release-extension.yml)',
   CHROME_CLIENT_SECRET: 'Google OAuth client secret (release-extension.yml)',

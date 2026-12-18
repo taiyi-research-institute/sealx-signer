@@ -3,7 +3,7 @@
   "_readme": "Expiry registry for the CI credentials used by .github/workflows. The token VALUES never live here (they are GitHub Actions secrets) — only the name, where it is used, and when it stops working, so nothing silently lapses. Checked by scripts/check-token-expiry.mjs (an inline preflight in the release workflows, plus the scheduled .github/workflows/token-expiry.yml). Keep this in sync every time you rotate a token. `expiresOn` is an ISO date (YYYY-MM-DD), or \"none\" for a credential with no fixed expiry.",
   "tokens": [
     {
-      "name": "CREGIS_KIT_NPM_TOKEN",
+      "name": "SEALX_SIGNER_NPM_TOKEN",
       "usedBy": ".github/workflows/release-packages.yml",
       "provider": "npm",
       "kind": "automation token",
