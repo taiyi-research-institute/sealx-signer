@@ -1,6 +1,6 @@
 import { ethers } from "ethers"
 import { type Eip712Struct, type KeyMap, type SignContent, type SignContentLayout, type SignLayoutRender, type SignLayoutContext } from "../eip712/eip712-struct"
-import { template as _template } from 'lodash'
+import _template from 'lodash/template.js'
 import CryptoJS from 'crypto-js'
 
 /**
