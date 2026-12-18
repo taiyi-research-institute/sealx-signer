@@ -1,9 +1,9 @@
 {
-  "tag": "packages-v0.0.3",
+  "tag": "packages-v0.0.4",
   "packages": [
-    "sealx-message"
+    "sealx-sdk"
   ],
   "released": [
-    "sealx-message@1.1.0"
+    "sealx-sdk@1.0.36"
   ]
 }
