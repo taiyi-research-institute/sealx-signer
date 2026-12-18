@@ -110,7 +110,7 @@ jobs:
         # If packages-v-latest.json is absent (manual dispatch / older tag), fall back to
         # the unscoped recursive publish.
         # Provenance uses GitHub OIDC (id-token: write); `NODE_AUTH_TOKEN` (setup-node's
-        # .npmrc) authenticates the registry with CREGIS_KIT_NPM_TOKEN.
+        # .npmrc) authenticates the registry with SEALX_SIGNER_NPM_TOKEN.
         run: |
           set -euo pipefail
           if [ -f packages-v-latest.json ]; then
@@ -123,4 +123,4 @@ jobs:
             pnpm publish -r --access public --no-git-checks --provenance
           fi
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.CREGIS_KIT_NPM_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ secrets.SEALX_SIGNER_NPM_TOKEN }}

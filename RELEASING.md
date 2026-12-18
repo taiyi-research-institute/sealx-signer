@@ -57,7 +57,7 @@ pnpm -r build               # build all packages from local sources
 NODE_AUTH_TOKEN=… pnpm publish -r --access public --no-git-checks
 ```
 
-`pnpm publish -r` needs an npm auth token (the **`CREGIS_KIT_NPM_TOKEN`** secret) and
+`pnpm publish -r` needs an npm auth token (the **`SEALX_SIGNER_NPM_TOKEN`** secret) and
 publishes with `--provenance` (OIDC in CI). Dry-run a single package with:
 ```bash
 pnpm --filter sealx-sdk pack --pack-destination /tmp   # inspect the packed manifest
@@ -65,11 +65,11 @@ pnpm --filter sealx-sdk pack --pack-destination /tmp   # inspect the packed mani
 
 ## Prerequisites (one-time)
 
-- Repository secret **`CREGIS_KIT_NPM_TOKEN`** — an npm **automation token** with publish
+- Repository secret **`SEALX_SIGNER_NPM_TOKEN`** — an npm **automation token** with publish
   rights to the three packages. (The name `NPM_TOKEN` was the historical secret, kept only
   because the old changesets/action flow read that env var for registry detection; the
   tag-triggered flow runs `pnpm publish`, which authenticates via `NODE_AUTH_TOKEN` — set
-  from `CREGIS_KIT_NPM_TOKEN`.)
+  from `SEALX_SIGNER_NPM_TOKEN`.)
 - Repository secrets for the extension release: `CHROME_EXTENSION_ID`, `CHROME_CLIENT_ID`,
   `CHROME_CLIENT_SECRET`, `CHROME_REFRESH_TOKEN` (see `scripts/setup-cws-oauth.mjs`).
 - Provenance uses GitHub OIDC (`id-token: write` already set in the workflow) — no token
