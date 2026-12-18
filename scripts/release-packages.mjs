@@ -148,6 +148,21 @@ function main() {
   fs.writeFileSync(ROOT_PKG, `${JSON.stringify(rootPkg, null, 4)}\n`);
   for (const f of consumed) fs.rmSync(f);
 
+  // Sync the lockfile to the bumped versions. CI installs with `--frozen-lockfile`, which
+  // fails if pnpm-lock.yaml disagrees with the manifests — so this MUST run before committing.
+  console.log('\n→ pnpm install --lockfile-only');
+  run('pnpm install --lockfile-only');
+
+  // Record WHICH packages this tag releases. CI reads this file and publishes ONLY these
+  // (via `pnpm --filter <pkg> publish`), so a release of `sealx-core` never sweeps an
+  // unrelated unpublished version (e.g. a backlogged sealx-sdk) into npm. Removing the
+  // file in a later commit falls CI back to publishing every version not yet on the registry.
+  const latestJson = path.join(ROOT, 'packages-v-latest.json');
+  fs.writeFileSync(
+    latestJson,
+    `${JSON.stringify({ tag, packages: plan.map((p) => p.name), released: plan.map((p) => `${p.name}@${p.to}`) }, null, 2)}\n`,
+  );
+
   // Commit + tag + push.
   console.log(`\n→ release ${tag}`);
   const summary = plan.map((p) => `${p.name}@${p.to}`).join(', ');
@@ -158,7 +173,7 @@ function main() {
   run('git push --follow-tags origin main');
 
   console.log(`\n✔ Released ${summary} (tag ${tag}).`);
-  console.log('  CI (.github/workflows/release-packages.yml) now publishes the bumped package(s) to npm.');
+  console.log(`  CI (.github/workflows/release-packages.yml) will publish ONLY: ${plan.map((p) => p.name).join(', ')}`);
   console.log('  Watch it: gh run list --workflow release-packages.yml --limit 3');
 }
 
