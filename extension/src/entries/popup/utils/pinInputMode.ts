@@ -2,7 +2,7 @@ import type { SealxRequest } from 'sealx-message';
 import { usePopupType, prewarmPopupType, type PopupType } from '@src/hooks/usePopupType';
 import { useEffect, useState } from 'react';
 
-type ChromeWindowState = chrome.windows.windowStateEnum | 'unknown';
+type ChromeWindowState = `${chrome.windows.WindowState}` | 'unknown';
 
 // Same prewarm rationale as usePopupType: the window state is only known after an async
 // chrome.windows.getCurrent(), so a hook that starts at 'unknown' repaints and flips clickToType on

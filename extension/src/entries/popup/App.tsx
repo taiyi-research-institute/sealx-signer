@@ -42,7 +42,7 @@ function App() {
         } else {
             document.body.removeAttribute('popup-mode');
         }
-        const updateTab = (_tabId: number, _changeInfo: chrome.tabs.TabChangeInfo, tab: chrome.tabs.Tab) => {
+        const updateTab = (_tabId: number, _changeInfo: chrome.tabs.OnUpdatedInfo, tab: chrome.tabs.Tab) => {
             TabManager.getInstance().currentTab = tab
         }
         chrome.tabs.onUpdated.addListener(updateTab)

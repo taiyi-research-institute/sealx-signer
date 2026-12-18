@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-18T07:50:27.656Z",
+  "generatedAt": "2026-12-18T08:41:22.740Z",
   "tscVersion": "5.8.3",
   "tscArgs": [
     "-p",
@@ -8,7 +8,7 @@
     "--pretty",
     "false"
   ],
-  "totalErrors": 19,
+  "totalErrors": 17,
   "counts": {
     "extension/src/core/topic/index.ts|TS1294": 1,
     "extension/src/entries/background/index.ts|TS2454": 1,
@@ -17,7 +17,6 @@
     "extension/src/entries/popup/components/task/task-render.tsx|TS2339": 6,
     "extension/src/entries/sandbox/App.tsx|TS2559": 1,
     "extension/src/entries/web/App.tsx|TS2345": 1,
-    "packages/sealx-core/src/storage/local-storage.ts|TS1294": 2,
     "packages/sealx-message/src/contracts/request.ts|TS6133": 1,
     "packages/sealx-message/src/enums/index.ts|TS1294": 2,
     "packages/sealx-sdk/src/index.ts|TS6133": 2

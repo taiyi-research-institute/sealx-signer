@@ -79,7 +79,7 @@ export class GoogleDrive {
                     } else if (!token) {
                         reject(new Error("No token received from Chrome identity API"));
                     } else {
-                        this.token = token.token ? token.token : token as string;
+                        this.token = token;
                         resolve();
                     }
                 });
