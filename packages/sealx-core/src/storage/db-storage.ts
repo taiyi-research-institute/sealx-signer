@@ -1,4 +1,4 @@
-import { StorageLike } from "./storage";
+import { type StorageLike } from "./storage";
 
 export class IndexedDBWrapper implements StorageLike {
     private dbName: string;

@@ -1,4 +1,4 @@
-import { SignContent } from 'sealx-core'
+import { type SignContent } from 'sealx-core'
 
 
 export type Topic = string

@@ -1,4 +1,4 @@
-import { StorageLike } from "./storage";
+import { type StorageLike } from "./storage";
 /// <reference types="chrome" />
 
 export class LocalStorageWrapper implements StorageLike {
