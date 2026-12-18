@@ -51,6 +51,7 @@
     },
     "dependencies": {
         "@types/aes-js": "^3.1.4",
+        "lodash": "^4.17.21",
         "sealx-core": "workspace:^"
     }
 }

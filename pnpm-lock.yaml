@@ -91,6 +91,9 @@ importers:
       '@types/aes-js':
         specifier: ^3.1.4
         version: 3.1.4
+      lodash:
+        specifier: ^4.18.1
+        version: 4.18.1
       sealx-core:
         specifier: workspace:^
         version: link:../sealx-core
@@ -122,6 +125,9 @@ importers:
       '@types/aes-js':
         specifier: ^3.1.4
         version: 3.1.4
+      lodash:
+        specifier: ^4.18.1
+        version: 4.18.1
       rxjs:
         specifier: ^7.8.2
         version: 7.8.2

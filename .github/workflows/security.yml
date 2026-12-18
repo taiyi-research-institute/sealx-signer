@@ -116,6 +116,15 @@ jobs:
       - name: Lint gate (ESLint, errors only)
         run: npm run lint
 
+      # `npm run typecheck:gate` descends into packages/*/src (the baseline counts those files), but
+      # the `npm ci` above is extension/-scoped, so sealx-core's own deps (lodash, crypto-js, …) are
+      # absent and its sources fail to resolve them (TS2307). Root-install the pnpm workspace first —
+      # this only touches packages/*/node_modules (pnpm-workspace excludes extension/), so the
+      # extension's npm-based resolution above stays intact.
+      - name: Install workspace (pnpm, for package-source typecheck)
+        working-directory: .
+        run: pnpm install --frozen-lockfile
+
       - name: Typecheck gate (new errors vs baseline only)
         run: npm run typecheck:gate
 
