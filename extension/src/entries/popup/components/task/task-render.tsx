@@ -21,6 +21,7 @@ import type { SealxRequest } from 'sealx-message';
 import { useNavigate } from 'react-router-dom';
 import { useGlobalContext } from '@src/hooks/useGlobalContext.js';
 import Button from '@src/components/button';
+import ConfirmDialog from '@src/components/confirm-dialog';
 import { useErrorStore, useSessionStore } from '@src/core/state/index.js';
 import { handleLocateElement } from '@src/core/utils/locateElement';
 import { REJECT_DELAY_MS } from './constants';
@@ -535,10 +536,12 @@ export const SignTaskRender = memo((props: SignTaskRenderProps) => {
 
   // Tracks remaining time until task expiration in formatted string (HH:MM:SS or Dd:Hh:Mm)
   const [validTime, setValidTime] = useState('00:00:00');
+  const [expired, setExpired] = useState(false);
 
   // Rejection loading state
   const [rejecting, setRejecting] = useState(false);
   const rejectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [showRejectConfirm, setShowRejectConfirm] = useState(false);
 
   // Cleanup reject timeout on unmount
   useEffect(() => {
@@ -550,8 +553,13 @@ export const SignTaskRender = memo((props: SignTaskRenderProps) => {
     };
   }, []);
 
-  // Shared reject handler: shows animation, then calls onSign
+  // Shared reject handler: shows confirmation first, then on confirm executes reject
   const handleReject = useCallback(() => {
+    setShowRejectConfirm(true);
+  }, []);
+
+  const executeReject = useCallback(() => {
+    setShowRejectConfirm(false);
     if (rejectTimeoutRef.current) return;
     setRejecting(true);
     rejectTimeoutRef.current = setTimeout(() => {
@@ -602,8 +610,10 @@ export const SignTaskRender = memo((props: SignTaskRenderProps) => {
 
       if (remainingMs <= 0) {
         setValidTime('00:00:00');
+        setExpired(true);
         return;
       }
+      setExpired(false);
 
       // Break down into time units
       const days = Math.floor(remainingMs / (24 * 3600 * 1000));
@@ -726,14 +736,14 @@ export const SignTaskRender = memo((props: SignTaskRenderProps) => {
             <Button
               variant='secondary'
               onClick={handleReject}
-              disabled={props.signing || isRejecting}
+              disabled={props.signing || isRejecting || expired}
               loading={isRejecting}
             >
               {isRejecting ? 'Rejecting...' : (props.cencelText ?? 'Reject')}
             </Button>
             <Button
               variant='primary'
-              disabled={props.signing || isRejecting}
+              disabled={props.signing || isRejecting || expired}
               onClick={() => {
                 const req = {
                   ...request,
@@ -745,16 +755,28 @@ export const SignTaskRender = memo((props: SignTaskRenderProps) => {
                 onApproval(approvalProps, req);
               }}
             >
-              {props.confirmText ?? 'Sign to Approve'}
+              {expired ? 'Expired' : (props.confirmText ?? 'Sign to Approve')}
             </Button>
           </div>
         ) : (
           <div className='sx-task-actions sx-task-actions-review'>
-            <Button variant='primary' onClick={onReview}>
-              Click to Review Details
+            <Button variant='primary' onClick={onReview} disabled={expired}>
+              {expired ? 'Expired' : 'Click to Review Details'}
             </Button>
           </div>
         )}
+
+        <ConfirmDialog
+          open={showRejectConfirm}
+          title="Reject Task"
+          description="Are you sure you want to reject this task? This action cannot be undone."
+          confirmText="Reject"
+          cancelText="Cancel"
+          destructive
+          loading={isRejecting}
+          onConfirm={executeReject}
+          onCancel={() => setShowRejectConfirm(false)}
+        />
       </div>
     </div>
   );

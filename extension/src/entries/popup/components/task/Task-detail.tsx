@@ -7,6 +7,7 @@ import messager from '@src/core/messager';
 import { SealxTopic } from 'sealx-message';
 import { MessageChannel } from 'sealx-message';
 import ArrowLeft from '@assets/svg/arrow-left.svg?react';
+import ConfirmDialog from '@src/components/confirm-dialog';
 import { REJECT_DELAY_MS } from './constants';
 
 interface SubTask {
@@ -30,6 +31,7 @@ export const TaskDetail = memo(() => {
     useRequestContext();
     const [signing, setSigning] = useState(false);
     const [rejecting, setRejecting] = useState(false);
+    const [showRejectConfirm, setShowRejectConfirm] = useState(false);
     const rejectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     // Cleanup reject timeout on unmount
@@ -84,23 +86,9 @@ export const TaskDetail = memo(() => {
         async (subTaskId: string, signature: string | { taskId: string; signature: string }[] | null) => {
             if (!taskData) return;
 
-            // If rejected (empty signature), reject entire task
+            // If rejected (empty signature), show confirmation first
             if (signature === '' || signature === null) {
-                setRejecting(true)
-                rejectTimeoutRef.current = setTimeout(() => {
-                    rejectTimeoutRef.current = null
-                    setRejecting(false)
-                    messager.send(
-                        {
-                            taskId: taskData.mainTaskId,
-                            signatures: null,
-                            rejected: true,
-                        },
-                        SealxTopic.SIGN_RESPONSE,
-                        MessageChannel.INPAGE
-                    );
-                    navigate('/task-home', { replace: true });
-                }, REJECT_DELAY_MS);
+                setShowRejectConfirm(true);
                 return;
             }
 
@@ -132,6 +120,26 @@ export const TaskDetail = memo(() => {
         [taskData, signatures, isLastSubTask, navigate]
     );
 
+    const executeReject = useCallback(() => {
+        if (!taskData) return;
+        setShowRejectConfirm(false);
+        setRejecting(true);
+        rejectTimeoutRef.current = setTimeout(() => {
+            rejectTimeoutRef.current = null;
+            setRejecting(false);
+            messager.send(
+                {
+                    taskId: taskData.mainTaskId,
+                    signatures: null,
+                    rejected: true,
+                },
+                SealxTopic.SIGN_RESPONSE,
+                MessageChannel.INPAGE
+            );
+            navigate('/task-home', { replace: true });
+        }, REJECT_DELAY_MS);
+    }, [taskData, navigate]);
+
     if (!taskData || !currentSubTask) {
         return null;
     }
@@ -157,7 +165,7 @@ export const TaskDetail = memo(() => {
             {/* Progress bar */}
             <div className="w-full h-[4px] bg-[rgba(16,24,32,0.08)]">
                 <div
-                    className="h-full bg-[var(--sx-brand)] transition-all duration-300 ease-out"
+                    className="h-full bg-[var(--sx-brand)] transition-[width] duration-300 ease-out"
                     style={{ width: `${((currentIndex + 1) / totalSubTasks) * 100}%` }}
                 />
             </div>
@@ -193,13 +201,25 @@ export const TaskDetail = memo(() => {
 
             {/* Signing overlay */}
             {(signing || rejecting) && (
-                <div className="fixed inset-0 bg-[#101820]/82 flex items-center justify-center z-50" role="alert" aria-busy="true" aria-live="polite">
+                <div className="fixed inset-0 bg-[var(--sx-overlay)] flex items-center justify-center z-50" role="alert" aria-busy="true" aria-live="polite">
                     <div className="flex flex-col items-center">
                         <div className="animate-spin rounded-full h-12 w-12 border-[3px] border-white/30 border-t-white mb-4"></div>
                         <div className="text-white text-[1rem] font-[800]">{rejecting ? 'Rejecting...' : 'Signing...'}</div>
                     </div>
                 </div>
             )}
+
+            <ConfirmDialog
+                open={showRejectConfirm}
+                title="Reject Task"
+                description="Are you sure you want to reject this task? All subtask progress will be lost."
+                confirmText="Reject"
+                cancelText="Cancel"
+                destructive
+                loading={rejecting}
+                onConfirm={executeReject}
+                onCancel={() => setShowRejectConfirm(false)}
+            />
         </div>
     );
 });

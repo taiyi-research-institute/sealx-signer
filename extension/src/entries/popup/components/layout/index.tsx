@@ -21,7 +21,7 @@ export default function Layout() {
   const pageTitles: Record<string, string> = {
     '/reset-pin': 'Reset PIN',
     '/set-screen-timer': 'Screen Timer',
-    '/bind-pubkey': 'Bind Pubkey',
+    '/bind-pubkey': 'Link Pubkey',
     '/key-manage': 'Key Management',
     '/key-export': 'Export Signature Key',
     '/key-import': 'Import Signature Key',

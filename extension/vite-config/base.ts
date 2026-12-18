@@ -2,7 +2,7 @@ import react from '@vitejs/plugin-react';
 import path, { resolve } from 'path';
 import { ManifestV3Export } from '@crxjs/vite-plugin';
 import tailwindcss from "@tailwindcss/vite";
-import { defineConfig, BuildOptions } from 'vite';
+import { defineConfig, loadEnv, BuildOptions } from 'vite';
 import tsconfigPaths from 'vite-tsconfig-paths'
 import { stripDevIcons, crxI18n } from './custom-vite-plugins';
 import manifest from '../manifest/manifest.json';
@@ -14,6 +14,75 @@ import svgr from 'vite-plugin-svgr';
 const isDev = process.env.__DEV__ === 'true';
 // set this flag to true, if you want localization support
 const localize = false;
+
+// Hardened build env checks — PREVENT old users from becoming un-migratable.
+//
+// Threats this guards against:
+//  • Missing current pepper in a release build → every user locked out.  (FAIL)
+//  • Rotation configured (VERSION>=2) but legacy pepper == current pepper →
+//    `hashPinLegacy` would look under the WRONG id, so users on the real old
+//    pepper are never found/migrated → lockout.  (FAIL, even in dev)
+//  • Malformed VERSION (not a positive integer) → unpredictable behaviour.  (FAIL)
+// The legacy pepper is PUBLIC and has a source fallback (so migration can never
+// break merely because the env var is absent), but supplying it lets the literal
+// stay out of the bundle. SEALX_REQUIRE_SECRETS=1 (CI) enforces the current pepper.
+const env = loadEnv(process.env.NODE_ENV ?? 'production', resolve(__dirname, '..'), 'VITE_');
+const requireSecrets = process.env.SEALX_REQUIRE_SECRETS === '1';
+const buildErrors: string[] = []
+
+// 1) Current pepper must be present for a hardened/release build.
+if (requireSecrets && !env.VITE_SEALX_KEY) {
+    buildErrors.push(
+        'VITE_SEALX_KEY is not set (SEALX_REQUIRE_SECRETS=1). Every user would be ' +
+        'locked out — inject it via CI env/secrets.',
+    )
+}
+
+// 2) Pepper version must be a positive integer if provided.
+const versionRaw = env.VITE_SEALX_KEY_VERSION
+if (versionRaw !== undefined && versionRaw !== '') {
+    const v = Number(versionRaw)
+    if (!Number.isInteger(v) || v < 1) {
+        buildErrors.push(
+            `VITE_SEALX_KEY_VERSION="${versionRaw}" is invalid; must be a positive integer (1 = no rotation).`,
+        )
+    }
+}
+
+// 3) Rotation safety: a configured legacy pepper MUST differ from the current one.
+//    If they are equal while VERSION>=2, users who hold records under the genuine
+//    OLD pepper are migrated against the wrong id → permanent lockout.
+const rotationActive = Number(env.VITE_SEALX_KEY_VERSION) >= 2
+if (
+    rotationActive &&
+    env.VITE_LEGACY_SEALX_KEY &&
+    env.VITE_SEALX_KEY &&
+    env.VITE_LEGACY_SEALX_KEY === env.VITE_SEALX_KEY
+) {
+    buildErrors.push(
+        'Rotation is active (VITE_SEALX_KEY_VERSION>=2) but VITE_LEGACY_SEALX_KEY equals ' +
+        'VITE_SEALX_KEY. Old-pepper records would never be found → lockout. Set the REAL old pepper.',
+    )
+}
+
+if (buildErrors.length) {
+    throw new Error('[build] refusing to build — unsafe key configuration:\n  - ' + buildErrors.join('\n  - '))
+}
+
+// Non-fatal advisories.
+if (rotationActive && !env.VITE_LEGACY_SEALX_KEY) {
+    console.warn(
+        '[build] Pepper rotation active (VITE_SEALX_KEY_VERSION>=2) but VITE_LEGACY_SEALX_KEY is not ' +
+        'set; the public legacy-pepper fallback will be bundled (migration still works). Set it from a ' +
+        'secret to keep the literal out of the bundle.',
+    )
+}
+if (!rotationActive && versionRaw === undefined && requireSecrets) {
+    console.warn(
+        '[build] VITE_SEALX_KEY_VERSION is not set; assuming 1 (no pepper rotation). ' +
+        'Set the repo variable to 2 once you rotate the pepper.',
+    )
+}
 
 // Public key for Chrome extension (from extension.pem)
 // This ensures a fixed extension ID during development

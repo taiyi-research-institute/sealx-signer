@@ -42,6 +42,9 @@ export enum SealxTopic {
     /** Verify the provided PIN code */
     CHECK_PIN = 'check-pin',
 
+    /** Migrate a PIN-keyed private-key record from the legacy pepper to the current one */
+    KEY_MIGRATE = 'key-migrate',
+
     /** Initialize the SealX service */
     INITIALIZE = 'initialize',
 

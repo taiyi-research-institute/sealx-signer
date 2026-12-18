@@ -45,7 +45,7 @@ export const usePinInputMode = (request?: SealxRequest | null) => {
     }, []);
 
     return {
-        clickToType: isSidePanel && windowState === 'fullscreen',
+        clickToType: isSidePanel && (windowState === 'fullscreen' || windowState === 'maximized'),
         clickToTypeKey: request?.header?.requestId || '',
     };
 };

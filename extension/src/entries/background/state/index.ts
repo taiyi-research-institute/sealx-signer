@@ -1,7 +1,22 @@
 import { dbStorageWrapper, type Eip712Struct, type SealxAccount, type SealxSession, PinError, DataCorruptedError } from "sealx-core";
 import type { PrivateKeyStoreRecord, SealxBaseInfo } from "../models";
 import { createWallet } from "../utils/wallet";
-import { decodeEncryptedPrivateKey, encodePrivateKey, strToHex } from "../utils/crypto";
+import {
+    EMPTY_THROTTLE,
+    normalizeThrottle,
+    applyLockCheck,
+    onPinSuccess,
+    onPinFailure,
+} from "../utils/pin-throttle";
+
+// Mirrors the JSDoc typedef in utils/pin-throttle.js (which is plain JS for testability).
+interface PinThrottleState {
+    failures: number[]
+    lockExpire: number
+    lockCount: number
+}
+import { decodeEncryptedPrivateKey, encodePrivateKey, strToHex, KDF_VERSION_CURRENT } from "../utils/crypto";
+import { SEALX_KEY_VERSION, hashPinLegacy } from "@src/core/background";
 import CryptoJS from "crypto-js";
 import { sessionKey } from "@src/core/utils/helper";
 import { sessionStore } from "@src/core/state/session";
@@ -238,49 +253,61 @@ export const runWithSigningCapability = async <T>(
     }
 }
 
-// --- Global PIN brute-force rate limiting ---
+// --- Global PIN brute-force rate limiting (PERSISTENT) ---
 // Applies to ALL PIN verification entry points (checkPin, login, import, export).
-// Rolling window: 10 failures in 1 minute triggers lock with exponential backoff.
-// PIN success resets everything.
-const MAX_PIN_ATTEMPTS = 10
-const PIN_WINDOW_MS = 60 * 1000 // 1 minute sliding window
-const PIN_BASE_LOCK_MINUTES = 10
-let _pinFailures: number[] = [] // timestamps of failures in current window
-let _pinLockExpire = 0
-let _lockCount = 0 // number of times locked (for exponential backoff)
+// Rolling window: 10 failures in 1 minute triggers lock with exponential backoff;
+// a correct PIN resets everything. The policy is pure (utils/pin-throttle.ts).
+//
+// The state is persisted to chrome.storage.local so it SURVIVES service-worker
+// restarts. Previously it lived only in memory, so terminating the SW (idle/LRU)
+// reset the limiter — letting an attacker bypass the lock by forcing SW restarts.
+// All mutations are serialized through `_throttleChain` to avoid lost updates.
+const PIN_THROTTLE_KEY = 'sealx-pin-throttle'
+let _throttle: PinThrottleState | null = null
+let _throttleChain: Promise<unknown> = Promise.resolve()
 
-function assertPinNotLocked() {
-    if (_pinLockExpire > 0 && Date.now() < _pinLockExpire) {
-        const remaining = Math.ceil((_pinLockExpire - Date.now()) / 60000)
-        throw new Error(`PIN locked. Remaining: ${remaining} minutes`)
+async function loadThrottle(): Promise<PinThrottleState> {
+    if (_throttle) return _throttle
+    try {
+        const stored = await chrome.storage.local.get(PIN_THROTTLE_KEY)
+        _throttle = normalizeThrottle(stored?.[PIN_THROTTLE_KEY])
+    } catch {
+        _throttle = { ...EMPTY_THROTTLE }
     }
-    if (_pinLockExpire > 0) {
-        _pinLockExpire = 0
-        _pinFailures = []
-    }
+    return _throttle
 }
 
-function recordPinSuccess() {
-    _pinFailures = []
-    _pinLockExpire = 0
-    _lockCount = 0
-}
-
-function recordPinFailure() {
-    const now = Date.now()
-    _pinFailures.push(now)
-
-    const cutoff = now - PIN_WINDOW_MS
-    _pinFailures = _pinFailures.filter(t => t > cutoff)
-
-    if (_pinFailures.length >= MAX_PIN_ATTEMPTS) {
-        _lockCount++
-        // Exponential backoff: 10min, 20min, 40min, 80min, ...
-        const lockMs = PIN_BASE_LOCK_MINUTES * 60 * 1000 * Math.pow(2, _lockCount - 1)
-        _pinLockExpire = now + lockMs
-        _pinFailures = []
+async function saveThrottle(next: PinThrottleState): Promise<void> {
+    _throttle = next
+    try {
+        await chrome.storage.local.set({ [PIN_THROTTLE_KEY]: next })
+    } catch {
+        /* persistence is best-effort; in-memory value still guards this SW instance */
     }
 }
+
+// Serialize all throttle read-modify-write cycles.
+function serializeThrottle<T>(run: () => Promise<T>): Promise<T> {
+    const p = _throttleChain.then(run, run)
+    _throttleChain = p.then(() => undefined, () => undefined)
+    return p
+}
+
+const assertPinNotLocked = () => serializeThrottle(async () => {
+    const s = await loadThrottle()
+    const { state, locked, remaining } = applyLockCheck(s, Date.now())
+    if (state !== s) await saveThrottle(state)
+    if (locked) throw new Error(`PIN locked. Remaining: ${remaining} minutes`)
+})
+
+const recordPinSuccess = () => serializeThrottle(async () => {
+    await saveThrottle(onPinSuccess())
+})
+
+const recordPinFailure = () => serializeThrottle(async () => {
+    const s = await loadThrottle()
+    await saveThrottle(onPinFailure(s, Date.now()))
+})
 // --- End rate limiting ---
 
 /**
@@ -354,7 +381,7 @@ export const resetSealxPin = async (address: string, oldPin: string, pin: string
  * @throws Error if decryption fails or data is invalid
  */
 export const getPrivateKey = async (pin: string): Promise<string | null> => {
-    assertPinNotLocked()
+    await assertPinNotLocked()
 
     // Validate inputs
     if (!pin) {
@@ -363,7 +390,7 @@ export const getPrivateKey = async (pin: string): Promise<string | null> => {
 
     const result = await getSealxPkRecord(pin);
     if (!result) {
-        recordPinFailure()
+        await recordPinFailure()
         return null;
     }
 
@@ -375,18 +402,59 @@ export const getPrivateKey = async (pin: string): Promise<string | null> => {
     // Additional validation - check if private key is valid
     try {
         const pk = await decodeEncryptedPrivateKey(result, pin, result.address)
-        recordPinSuccess()
+        await recordPinSuccess()
+        // Transparent security upgrade: re-encrypt legacy records to the current
+        // KDF on successful unlock. Best-effort — never let migration break unlock.
+        void migratePrivateKeyRecord(result, pin, pk)
         return pk
     } catch (walletError) {
         // Data corruption is NOT a PIN failure — don't count against rate limiting
         if (walletError instanceof DataCorruptedError) {
             throw new Error(`Data corrupted: ${walletError.message}`);
         }
-        recordPinFailure()
+        await recordPinFailure()
         console.log('------- wallet error ------', walletError)
         throw new Error(`Invalid private key: ${walletError instanceof Error ? walletError.message : 'Unknown error'}`);
     }
 
+}
+
+/**
+ * Re-encrypts a legacy (pre-versioning) private-key record to the current KDF
+ * version, preserving its storage id and address.
+ *
+ * Safety properties this relies on:
+ *  - `id = SHA256(pinMaterial)` and the pin material are unchanged across KDF
+ *    versions, so the record keeps its key and stays discoverable by the same PIN.
+ *  - Replacement is delete-then-put under the DB write mutex, so a concurrent
+ *    reader never sees a half-written value.
+ *  - The new record is verified to decrypt BEFORE it is persisted, so a failed
+ *    re-encryption can never overwrite a working record.
+ *  - Any error is swallowed: migration is best-effort and must not break unlock.
+ */
+const migratePrivateKeyRecord = async (record: PrivateKeyStoreRecord, pin: string, decryptedPk: string) => {
+    try {
+        if ((record.kdfVersion ?? 1) >= KDF_VERSION_CURRENT) return
+        const upgraded = await encodePrivateKey(record.address, decryptedPk, pin)
+        // Non-negotiable: the replacement must round-trip before we store it.
+        const verify = await decodeEncryptedPrivateKey(upgraded, pin, upgraded.address)
+        if (verify !== decryptedPk) {
+            console.warn('[kdf-migration] verification mismatch; keeping legacy record', record.address)
+            return
+        }
+        await withDbLock(async () => {
+            const db = privateKeyTable()
+            try {
+                await db.clear()
+                await db.setItem(record.id, upgraded)
+            } finally {
+                db.close()
+            }
+        })
+        console.log('[kdf-migration] upgraded private-key record', record.address, 'to v' + KDF_VERSION_CURRENT)
+    } catch (err) {
+        console.warn('[kdf-migration] failed; keeping legacy record', record.address, err)
+    }
 }
 
 /**
@@ -395,11 +463,11 @@ export const getPrivateKey = async (pin: string): Promise<string | null> => {
  * @returns Promise resolving to the wallet address or empty string if not found
  */
 export const getAddressByPin = async (pin: string) => {
-    assertPinNotLocked()
+    await assertPinNotLocked()
 
     const result = await getSealxPkRecord(pin)
     if (!result) {
-        recordPinFailure()
+        await recordPinFailure()
     }
     return result?.address ?? ''
 }
@@ -417,11 +485,105 @@ export const getSealxPkRecord = async (pin: string) => {
         if (!pin) {
             throw new Error('Invalid parameters');
         }
-        const pin1 = CryptoJS.SHA256(pin).toString(CryptoJS.enc.Hex)
-        const result = await db.getItem<PrivateKeyStoreRecord>(pin1);
+        const id = CryptoJS.SHA256(pin).toString(CryptoJS.enc.Hex)
+        let result = await db.getItem<PrivateKeyStoreRecord>(id);
+        // Pepper-rotation fallback: a record written under the OLD pepper is stored
+        // under a different id (derived from the old material). Only consulted when
+        // the pepper has actually been rotated (version >= 2); safe no-op otherwise.
+        if (!result && SEALX_KEY_VERSION >= 2) {
+            const legacyId = CryptoJS.SHA256(hashPinLegacy(pin)).toString(CryptoJS.enc.Hex)
+            result = await db.getItem<PrivateKeyStoreRecord>(legacyId);
+        }
         return result
     } finally {
         db.close()
+    }
+}
+
+/**
+ * Migrates a private-key record that was written under the OLD pepper to the
+ * current pepper (Step B rotation). The storage id is `SHA256(pinMaterial)`, and
+ * the pin material depends on the pepper, so rotation changes the id.
+ *
+ * Inputs are *hashed* materials (the background never sees the raw PIN):
+ *  - `pin`    = SHA256(rawPin + currentPepper)  → derives the target id
+ *  - `oldPin` = SHA256(rawPin + legacyPepper)   → locates the legacy record
+ *
+ * Safety: we locate by the NEW id first (already migrated / new install) and skip;
+ * otherwise load the legacy record by the OLD id, verify it decrypts with the
+ * legacy material, re-encrypt under the current pepper/KDF, **write the new record
+ * and verify it round-trips BEFORE deleting the legacy record**. The old record is
+ * only removed after the new one is proven good, so a failure can never strand the
+ * user without an unlockable copy.
+ *
+ * @returns the migrated (or existing) record, or null if there's nothing to migrate
+ */
+export const migratePrivateKey = async (pin: string, oldPin: string): Promise<PrivateKeyStoreRecord | null> => {
+    const newId = CryptoJS.SHA256(pin).toString(CryptoJS.enc.Hex)
+    const legacyId = CryptoJS.SHA256(oldPin).toString(CryptoJS.enc.Hex)
+
+    const db = privateKeyTable()
+    try {
+        // Already on the current pepper (or a brand-new install): nothing to do.
+        const current = await db.getItem<PrivateKeyStoreRecord>(newId)
+        if (current) return current
+        if (newId === legacyId) return null
+
+        const legacy = await db.getItem<PrivateKeyStoreRecord>(legacyId)
+        if (!legacy) return null // no record under either id yet
+
+        // Decrypt with the LEGACY material (the record was written under it).
+        const pk = await decodeEncryptedPrivateKey(legacy, oldPin, legacy.address)
+        // Re-encrypt under the CURRENT pepper/KDF (encodePrivateKey stamps the new
+        // pepperVersion) → new id derived from the current material.
+        const upgraded = await encodePrivateKey(legacy.address, pk, pin)
+        if (upgraded.id !== newId) {
+            console.warn('[pepper-migration] unexpected new id; aborting', legacy.address)
+            return legacy
+        }
+        // Prove the replacement decrypts BEFORE touching the old record.
+        const verify = await decodeEncryptedPrivateKey(upgraded, pin, upgraded.address)
+        if (verify !== pk) {
+            console.warn('[pepper-migration] verification mismatch; keeping legacy record', legacy.address)
+            return legacy
+        }
+
+        await withDbLock(async () => {
+            const wdb = privateKeyTable()
+            try {
+                await wdb.setItem(upgraded.id, upgraded)
+                // Only remove the legacy copy once the new one is safely stored.
+                await wdb.removeItem(legacyId)
+            } finally {
+                wdb.close()
+            }
+        })
+        await markPepperVersion()
+        console.log('[pepper-migration] migrated private-key record', legacy.address, 'to current pepper')
+        return upgraded
+    } catch (err) {
+        console.warn('[pepper-migration] failed; keeping legacy record', err)
+        return null
+    } finally {
+        db.close()
+    }
+}
+
+/** Persists the current pepper version into base-info for observability/rollback. */
+const markPepperVersion = async () => {
+    try {
+        const db = sealxTable()
+        try {
+            const info = await db.getItem<SealxBaseInfo>(baseInfoKey)
+            if (info && info.pepperVersion !== SEALX_KEY_VERSION) {
+                info.pepperVersion = SEALX_KEY_VERSION
+                await db.setItem(baseInfoKey, info)
+            }
+        } finally {
+            db.close()
+        }
+    } catch {
+        /* observability only — never block migration */
     }
 }
 
@@ -606,6 +768,7 @@ export const userTable = () => dbStorageWrapper('sealx', 'user')
  * @returns Promise resolving to the created/updated SealxAccount
  */
 export const addUser = async (userId: string, host: string, user?: SealxAccount) => {
+    // nosemgrep: sealx.crypto.weak-hash-md5-sha1 -- MD5 here is a deterministic DB index key (host:userId), not a security primitive
     const key = CryptoJS.MD5(`${host}:${userId}`).toString()
     const db = userTable()
     try {
@@ -637,6 +800,7 @@ export const addUser = async (userId: string, host: string, user?: SealxAccount)
  * @returns Promise resolving to SealxAccount or undefined if not found
  */
 export const getUser = async (userId: string, host: string) => {
+    // nosemgrep: sealx.crypto.weak-hash-md5-sha1 -- MD5 here is a deterministic DB index key (host:userId), not a security primitive
     const key = CryptoJS.MD5(`${host}:${userId}`).toString()
     const db = userTable()
     try {

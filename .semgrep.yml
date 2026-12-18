@@ -1,0 +1,56 @@
+# Semgrep code-audit rules — SealX signer (browser extension, TypeScript/React)
+#
+# High-signal, low-noise. These are BLOCKING in CI. Keep false positives at zero:
+# if a pattern legitimately fires on safe code, refine it (add sanitizers/sources)
+# rather than moving it to advisory.
+#
+# Run locally:  uv run --with semgrep semgrep --config .semgrep.yml extension/src
+
+rules:
+  # --- Dangerous code-execution sinks --------------------------------------
+  - id: sealx.js.eval
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Avoid eval()/new Function(): they execute arbitrary code and are a strong
+      XSS / CSP-bypass vector. Parse data instead.
+    patterns:
+      - pattern-either:
+          - pattern: eval(...)
+          - pattern: new Function(...)
+    paths:
+      exclude:
+        - '**/*.test.*'
+
+  # --- postMessage with wildcard target origin -----------------------------
+  - id: sealx.messaging.postmessage-wildcard-origin
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      postMessage() with a wildcard "*" target origin leaks the payload to any
+      origin able to obtain a handle to the target. Pass an explicit, validated
+      target origin (e.g. the extension origin via chrome.runtime.getURL).
+    patterns:
+      - pattern: $OBJ.postMessage($MSG, "*")
+    paths:
+      exclude:
+        - '**/*.test.*'
+
+  # --- Weak cryptography for security-relevant hashing ---------------------
+  - id: sealx.crypto.weak-hash-md5-sha1
+    languages: [typescript, javascript]
+    severity: WARNING
+    message: >-
+      MD5/SHA1 are broken for security purposes. Use SHA-256+ (WebCrypto
+      subtle.digest). If this hashes a non-security cache key, annotate with
+      `// nosemgrep: sealx.crypto.weak-hash-md5-sha1` and a justification.
+    patterns:
+      - pattern-either:
+          - pattern: CryptoJS.MD5(...)
+          - pattern: CryptoJS.SHA1(...)
+          - pattern: crypto.createHash("md5")
+          - pattern: crypto.createHash("sha1")
+    paths:
+      exclude:
+        - '**/*.test.*'
+        - 'test/**'

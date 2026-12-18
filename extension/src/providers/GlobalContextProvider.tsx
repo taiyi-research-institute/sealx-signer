@@ -12,6 +12,15 @@ interface GlobalConextProviderProps {
     children: React.ReactNode;
 }
 
+// The sandbox iframe (manifest `sandbox.pages`) runs on an *opaque* origin, so:
+//   - it can only be targeted with targetOrigin "*" (an explicit origin never matches), and
+//   - its replies arrive with `event.origin === "null"`.
+// Origin therefore cannot be used to authenticate the channel. We authenticate by
+// the frame's *identity* instead: only accept messages whose `event.source` is the
+// sandbox contentWindow we created, and only resolve them against a messageId we
+// generated. This keeps the "*" harmless (it is a point-to-point send to a specific
+// window, never a broadcast) without breaking sandboxed rendering.
+
 /**
  * Global context provider that manages:
  * - Authentication state (login attempts, lock time)
@@ -58,6 +67,7 @@ export const GlobalConextProvider: React.FC<GlobalConextProviderProps> = ({ chil
         const iframe = iframeRef.current
         if (!iframe?.contentWindow) return false
         pendingMessagesRef.current.set(pending.message.messageId as string, pending)
+        // nosemgrep: sealx.messaging.postmessage-wildcard-origin -- target is the manifest sandbox page (opaque origin); explicit origin never matches, and this is a point-to-point send to our own contentWindow, not a broadcast
         iframe.contentWindow.postMessage(pending.message, '*')
         return true
     }, [])
@@ -123,6 +133,9 @@ export const GlobalConextProvider: React.FC<GlobalConextProviderProps> = ({ chil
         const pendingMessages = pendingMessagesRef.current
         const queuedMessages = messageQueueRef.current
         const messageHandler = (event: MessageEvent) => {
+            // Authenticate the channel by frame identity, not origin (the sandbox
+            // is on an opaque "null" origin). Ignore anything not from our iframe.
+            if (event.source !== iframeRef.current?.contentWindow) return
             const messageId = event.data?.messageId
             if (typeof messageId !== 'string') return
             const pending = pendingMessages.get(messageId)

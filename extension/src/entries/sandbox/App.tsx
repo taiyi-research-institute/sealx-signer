@@ -1,7 +1,17 @@
 import { layoutRender, parseSignContent, type SignContent } from 'sealx-core';
 import './App.css'
 
+// This page is a manifest `sandbox.pages` document, so it runs on an opaque
+// origin (event.origin === "null") and cannot be origin-authenticated. Reply to
+// the exact frame that messaged us (event.source) and target its origin; for an
+// opaque origin this must be "*", which is safe for a point-to-point reply to a
+// single known source window.
+const replyToSource = (source: MessageEventSource | null, payload: unknown, origin: string) => {
+    source?.postMessage(payload, origin)
+}
+
 window.addEventListener('message', (event) => {
+    if (event.source !== window.parent) return
     const { type, signContent, template, context, messageId } = event.data as {
         type: string,
         signContent: SignContent,
@@ -11,17 +21,17 @@ window.addEventListener('message', (event) => {
     };
     if (type === 'parseContent') {
         try {
-            event.source?.postMessage({ type: 'contentParsed', output: parseSignContent(signContent), messageId }, { targetOrigin: event.origin });
+            replyToSource(event.source, { type: 'contentParsed', output: parseSignContent(signContent), messageId }, '*');
         } catch (err) {
             const errorMessage = err instanceof Error ? err.message : String(err);
-            event.source?.postMessage({ type: 'error', error: errorMessage, messageId }, { targetOrigin: event.origin });
+            replyToSource(event.source, { type: 'error', error: errorMessage, messageId }, '*');
         }
     } else if (type === 'render' && template && context) {
         try {
-            event.source?.postMessage({ type: 'rendered', output: layoutRender((template), context), messageId }, { targetOrigin: event.origin });
+            replyToSource(event.source, { type: 'rendered', output: layoutRender((template), context), messageId }, '*');
         } catch (err) {
             const errorMessage = err instanceof Error ? err.message : String(err);
-            event.source?.postMessage({ type: 'error', error: errorMessage, messageId }, { targetOrigin: event.origin });
+            replyToSource(event.source, { type: 'error', error: errorMessage, messageId }, '*');
         }
     }
 });

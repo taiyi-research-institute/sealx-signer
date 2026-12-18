@@ -6,7 +6,7 @@ import CloseEye from '@assets/svg/close-eye.svg?react'
 import OpenEye from '@assets/svg/open-eye.svg?react'
 
 import Warning from '@assets/svg/warning.svg?react'
-import { importKey, verifyTempCode } from "@src/core/background"
+import { importKey, migrateSessionKey, verifyTempCode } from "@src/core/background"
 import { useErrorStore } from "@src/core/state"
 import { useGlobalContext } from "@src/hooks/useGlobalContext"
 import { useRequestContext } from "@src/hooks/useRequestContextHook"
@@ -196,6 +196,8 @@ export const KeyImport = () => {
         }
 
         try {
+            // Upgrade any legacy-pepper record before re-importing over it.
+            await migrateSessionKey(userPin)
             const res = await importKey(userPin, ecSession, tpPin)
             if (res) {
                 setAddress(res)

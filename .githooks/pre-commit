@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# pre-commit — block staging NEW secrets.
+#
+# Strategy: run the normal secret scan on the staged commit. The historical
+# hardcoded key (LEGACY_SEALX_KEY) was committed long ago, so it is NOT on the
+# staged diff and will not block innocuous commits. The full-history enforcement
+# lives in CI; see SECURITY.md. If a secret is ever introduced it is caught here.
+set -euo pipefail
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+# shellcheck source=../../scripts/security/lib.sh
+source "$REPO_ROOT/scripts/security/lib.sh"
+
+if ! gitleaks_run_staged; then
+    gate_blocked "secret-scan (staged)" \
+        "Remove the secret from the staged changes, or move it to an env var / secret store."
+    exit 1
+fi
+
+echo "✔ pre-commit: no new secrets staged."

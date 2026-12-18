@@ -7,7 +7,7 @@ import CloseEye from '@assets/svg/close-eye.svg?react'
 import OpenEye from '@assets/svg/open-eye.svg?react'
 import { useRequestContext } from "@src/hooks/useRequestContextHook"
 import { encodeSession } from "@src/core/utils/helper"
-import { hashPin, pkHex } from "@src/core/background"
+import { hashPin, migrateSessionKey, pkHex } from "@src/core/background"
 // import copy from 'copy-text-to-clipboard'
 import { useErrorStore, useSuccessStore } from "@src/core/state"
 import Radio from "@src/components/radio"
@@ -141,6 +141,8 @@ export const KeyExport = () => {
         }
 
         try {
+            // 0. Upgrade any legacy-pepper record to the current pepper before export.
+            await migrateSessionKey(userPin)
             // 1. 调用pkHex获取加密的私钥
             const encryptedPk = await pkHex(
                 userPin,

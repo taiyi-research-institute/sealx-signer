@@ -12,6 +12,7 @@ import {
     initializeSealx,
     initializeSealxInfo,
     installDB,
+    migratePrivateKey,
     pkHex,
     resetSealxPin,
     runWithSigningCapability,
@@ -334,6 +335,15 @@ messager.on(SealxTopic.SET_SCREEN_OFF_TIMER, async (request: SealxRequest<number
  */
 messager.on(SealxTopic.CHECK_PIN, async (request: SealxRequest<string>) => {
     return await checkPin(request.payload)
+})
+
+/**
+ * Migrates a private-key record from the legacy pepper to the current one (Step B).
+ * Payload carries the two hashed PIN materials (new + legacy); the migration logic
+ * locates by either id and upgrades atomically. Idempotent, best-effort.
+ */
+messager.on(SealxTopic.KEY_MIGRATE, async (request: SealxRequest<{ pin: string, oldPin: string }>) => {
+    return await migratePrivateKey(request.payload.pin, request.payload.oldPin)
 })
 
 /**
