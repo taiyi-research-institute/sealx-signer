@@ -1,6 +1,6 @@
 {
     "name": "sealx-signer",
-    "version": "0.0.4",
+    "version": "0.0.5",
     "description": "sealx signer is a eip-712 struct data signer ",
     "keywords": [
         "eip-712",
