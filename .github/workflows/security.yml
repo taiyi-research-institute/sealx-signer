@@ -151,7 +151,7 @@ jobs:
       # does not build and which is no longer committed. Build the workspace here with pnpm (the
       # workspace manager) so the test resolves the real output, reproduced from source instead of a
       # committed copy that can drift from what a local dev built.
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: '10'
 
