@@ -24,7 +24,7 @@ jobs:
     steps:
       # fetch-depth: 0 so tags exist locally. actions/checkout does NOT fetch tags by default
       # (fetch-tags: false), so without this a manual dispatch cannot resolve extension-v* at all.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -50,7 +50,7 @@ jobs:
       # below only compare versions (not commits) — so unreviewed code could be uploaded to the
       # store under an already-published version number.
       - name: Check out the release tag
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ steps.rel.outputs.tag }}
           fetch-depth: 0
