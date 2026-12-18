@@ -1,0 +1,53 @@
+/* Shared look for every non-blocking security advisory (Home + Key Management).
+   Colours come from the same tokens the rest of the panel uses, so a new advisory cannot be born
+   looking different from the others. */
+.security-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    width: 100%;
+    margin-top: 0.75rem;
+    padding: 0.75rem 1rem;
+    border-radius: 12px;
+    border: 1px solid var(--sx-border);
+    background: var(--sx-brand-soft);
+    color: var(--sx-text);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.45;
+    text-align: left;
+    cursor: pointer;
+    transition: opacity 0.15s ease, border-color 0.15s ease;
+}
+
+.security-banner:hover {
+    border-color: var(--sx-focus);
+    opacity: 0.96;
+}
+
+/* Focus shows on the banner itself: the container (role=button) is the single keyboard entry point. */
+.security-banner:focus-visible {
+    outline: 2px solid var(--sx-focus);
+    outline-offset: 2px;
+}
+
+.security-banner-text {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* The action label is styled inline (no Button component) so it is NOT a second focusable control —
+   the container owns the click and the keyboard activation. Sized down to fit the banner line. */
+.security-banner-action {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    min-height: 32px;
+    padding: 0 1rem;
+    border: 1px solid var(--sx-border);
+    border-radius: 10px;
+    font-weight: 800;
+    font-size: 0.8125rem;
+    white-space: nowrap;
+}

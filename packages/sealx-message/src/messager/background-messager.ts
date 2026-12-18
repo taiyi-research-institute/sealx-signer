@@ -60,6 +60,15 @@ export default class BackgroundMessager extends MessagerBase {
         this.addListener(async (event: any, sender?: chrome.runtime.MessageSender) => {
             const message: SealxRequest = event;
             if (message && message.header) {
+                // Stamp the TRUE transport origin (un-forgeable by a web page) so handlers
+                // can tell an extension-page request (chrome-extension://…) from a page one.
+                // sender.origin is the extension origin for extension pages; sender.url is
+                // the page URL for content-script forwards.
+                //
+                // Assign UNCONDITIONALLY. A page controls the rest of `header`, so a pre-set
+                // senderOrigin must never survive: writing '' when the transport has nothing
+                // makes "absent" and "forged" indistinguishable to isPanelOrigin (fail closed).
+                message.header.senderOrigin = (sender?.origin) || (sender?.url) || ''
                 if (sender?.tab) {
                     message.header.tabId = sender.tab.id
                     // 只保存 web 页面的 tab 到 TabManager，避免 extension tab 污染

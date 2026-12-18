@@ -6,7 +6,7 @@ import CloseEye from '@assets/svg/close-eye.svg?react'
 import OpenEye from '@assets/svg/open-eye.svg?react'
 
 import Warning from '@assets/svg/warning.svg?react'
-import { importKey, migrateSessionKey, verifyTempCode } from "@src/core/background"
+import { importKey, verifyTempCode } from "@src/core/background"
 import { useErrorStore } from "@src/core/state"
 import { useGlobalContext } from "@src/hooks/useGlobalContext"
 import { useRequestContext } from "@src/hooks/useRequestContextHook"
@@ -31,6 +31,9 @@ export const KeyImport = () => {
     const [isAuthing, setIsAuthing] = useState<boolean>(false)
 
     const setError = useErrorStore.use.setError()
+    // True when the verified file is a legacy (v1) bundle: it holds a wallet but not its address, so
+    // completing the import will REPLACE the current wallet without the file being able to say which.
+    const [legacyBundle, setLegacyBundle] = useState<boolean>(false)
     const [progressTitle, setProgressTitle] = useState<string>('')
     const [progressDesc, setProgressDesc] = useState('')
     const fileInputRef = useRef<HTMLInputElement | null>(null)
@@ -47,23 +50,32 @@ export const KeyImport = () => {
     }, [])
 
 
-    // Helper function to verify temp code and show PIN modal
+    // Helper function to verify the recovery password and show the login-PIN modal.
+    // `verifyTempCode` resolves to `{ ok: true, format }` — 'v2' is a self-describing bundle,
+    // 'v1' a legacy bundle that does NOT declare which wallet it holds — or `{ ok: false, code }`
+    // distinguishing a WRONG PASSWORD (the file is intact) from a damaged/foreign FILE.
     const verifyAndShowPinModal = useCallback(async (sessionContent?: string) => {
         const contentToVerify = sessionContent || ecSession
         try {
             setProgressTitle('Verifying recovery password...')
             setProgressDesc('Please wait while we verify your recovery password.')
-            const isValid = await verifyTempCode(tpPin, contentToVerify)
-            if (isValid) {
+            const result = await verifyTempCode(tpPin, contentToVerify)
+            if (result.ok) {
+                setLegacyBundle(result.format === 'v1')
                 setShowPinModal(true)
                 setError('') // Clear any previous error
+            } else if (result.code === 'wrong-password') {
+                // The file opened structurally but the password did not decrypt it: re-type it.
+                setError('Incorrect recovery password. Please check it and try again.')
+                setTpPin('')
             } else {
-                setError('Temporary code error')
+                // 'corrupted' / 'unsupported-format': the FILE is the problem, not the password.
+                setError('This file could not be opened. It may be damaged, or it may need a newer version of SealX — please check that it is the backup file you exported.')
                 setTpPin('')
             }
         } catch (err) {
-            console.error('Temp code verification failed:', err)
-            setError('Temporary code verification failed')
+            console.error('Temp code verification failed:', err instanceof Error ? err.name : 'UnknownError')
+            setError('Recovery password verification failed. Please try again.')
             setTpPin('')
         }
     }, [ecSession, tpPin, setError])
@@ -196,18 +208,23 @@ export const KeyImport = () => {
         }
 
         try {
-            // Upgrade any legacy-pepper record before re-importing over it.
-            await migrateSessionKey(userPin)
+            // No pepper migration before import: importKey verifies this PIN already (so migrating
+            // here charged the throttle twice for one typo), and `initializeSealx` replaces the whole
+            // wallet regardless of which pepper the previous record sat under.
             const res = await importKey(userPin, ecSession, tpPin)
-            if (res) {
-                setAddress(res)
+            if (res?.address) {
+                // The address is the one the PIN owns (getAddressByPin in the SW), never a value
+                // taken from the file — see the importKey contract in core/background.
+                setAddress(res.address)
                 setShowPinModal(false)
                 navigate('/login')
                 setSession(null)
                 // Give user time to see success message
             }
         } catch (err) {
-            console.error('Import failed:', err, userPin, tpPin)
+            // Never log the raw login PIN or recovery password: the console persists across
+            // sessions in devtools and is copied into bug reports. Log the failure shape only.
+            console.error('Import failed:', err instanceof Error ? err.name : 'UnknownError')
             const errorMessage = err instanceof Error
                 ? err.message.includes('permission')
                     ? 'Permission denied. Please check your PIN and try again.'
@@ -349,7 +366,9 @@ export const KeyImport = () => {
             onSubmit={handleImportWithPin}
             onClose={() => setShowPinModal(false)}
             title='Enter Your Login PIN'
-            description='Please enter your 6-digit login PIN to import the key'
+            description={legacyBundle
+              ? 'Please enter the 6-character PIN for the wallet in this file. This is an older backup format: it does not record which wallet it holds, and completing the import will replace the wallet currently on this device.'
+              : 'Please enter the 6-digit login PIN to import the key'}
             processingText='Importing...'
             clickToType={clickToType}
             clickToTypeKey={clickToTypeKey}

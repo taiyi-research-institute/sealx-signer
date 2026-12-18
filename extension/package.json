@@ -13,17 +13,20 @@
         "dev:chrome": "nodemon --config nodemon/chrome.json",
         "dev:firefox": "nodemon --config nodemon/firefox.json",
         "lint": "eslint .",
-        "test": "node --test test/kdf-migration.test.mjs test/pin-throttle.test.mjs",
+        "typecheck": "node ../scripts/typecheck-baseline.mjs --update",
+        "typecheck:gate": "node ../scripts/typecheck-baseline.mjs",
+        "test": "node --test test/kdf-migration.test.mjs test/pin-throttle.test.mjs test/auth-verify.test.mjs test/startup-request.test.mjs test/user-record.test.mjs test/bind-handler-guard.test.mjs test/panel-identity.test.mjs test/auth-store.test.mjs test/auth-secret-util.test.mjs test/request-auth.test.mjs test/verify-request-auth.test.mjs test/nonce-store.test.mjs test/panel-origin.test.mjs test/topic-acl.test.mjs test/request-policy.test.mjs test/safe-html.test.mjs test/key-relay.test.mjs test/record-identity.test.mjs test/secret-sinks.test.mjs test/bundle-throttle.test.mjs test/backup-durability.test.mjs test/template-hash.test.js test/install-pepper.test.mjs test/hashpin-await.test.mjs test/tombstone-survives.test.mjs test/upgrade-policy.test.mjs test/route-parity.test.mjs test/record-candidates.test.mjs test/pepper-stamp.test.mjs test/recovery-password.test.mjs test/pin-policy.test.mjs test/initialize-guard.test.mjs test/pin-advisory.test.mjs test/backup-v2.test.mjs test/backup-import.test.mjs test/backup-roundtrip.test.mjs test/sw-no-tla.test.mjs test/panel-reveal-routes-first.test.mjs test/initial-route.test.mjs test/panel-mode-prewarm.test.mjs test/local-sdk-resolution.test.mjs",
+        "test:e2e": "node --test test/e2e/bind-sign.e2e.mjs",
         "preview": "vite preview",
-        "extension:dev": "node ../scripts/chrome-extension-dev.js",
-        "extension:build": "npm run build && node ../scripts/chrome-extension-publish.js",
-        "pack": "./script/pack.cjs"
+        "extension:dev": "npm run dev",
+        "extension:build": "npm run build",
+        "pack": "node ./script/pack.cjs"
     },
     "dependencies": {
         "@types/crypto-js": "^4.2.2",
         "copy-text-to-clipboard": "^3.2.0",
         "crypto-js": "^4.2.0",
-        "dompurify": "^3.2.6",
+        "dompurify": "^3.4.19",
         "ethers": "^6.17.0",
         "lodash": "^4.18.1",
         "moment": "^2.30.1",
@@ -60,5 +63,8 @@
         "vite": "^6.0.0",
         "vite-plugin-svgr": "^4.3.0",
         "vite-tsconfig-paths": "^5.1.4"
+    },
+    "overrides": {
+        "ws": "^8.23.2"
     }
 }

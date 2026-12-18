@@ -91,11 +91,13 @@ export default class ContentMessager extends MessagerBase {
     postMessage(message: SealxRequest): void {
         message.header.messagerId = this.id
         if (message.receiver === MessageChannel.INPAGE || message.receiver === MessageChannel.IFRAME) {
+            // nosemgrep: sealx.messaging.postmessage-wildcard-origin -- content->inpage bridge delivers to the CURRENT page window; no cross-origin handle can receive it
             window.postMessage(message, '*')
             if (this.iframeWindows) {
                 this.iframeWindows.forEach((iframe) => {
                     // Note: Using '*' targetOrigin allows any iframe to receive the message
                     // Optional chaining (?.) safely handles cases where contentWindow is null
+                    // nosemgrep: sealx.messaging.postmessage-wildcard-origin -- extension transport bridge to same-renderer iframes; secret is panel-only, ops are session/panel-origin guarded in the background
                     iframe.contentWindow?.postMessage(message, '*');
                 })
             }

@@ -1,16 +1,19 @@
 import { decryptPrivateKey, encryptPrivateKey, slatGenerator, PinError, DataCorruptedError, type Eip712Struct } from "sealx-core";
-import type { PrivateKey, PrivateKeyStoreRecord } from "../models";
+import type { PrivateKey, PrivateKeyStoreRecord, PepperKind } from "../models";
 import CryptoJS from "crypto-js";
 import { createWallet } from "./wallet";
-import { SEALX_KEY_VERSION } from "@src/core/background";
+import { PEPPER_KIND_CURRENT } from "./install-pepper";
+import { recordIdFromMaterial } from "./record-identity";
 
 // ---------------------------------------------------------------------------
 // KDF versioning / hardening (see decode/encode below).
 //
 // The password fed to PBKDF2 is the *pin material* passed in (popup sends
-// `hashPin(pin) = SHA256(pin + SEALX_KEY)`). Changing KDF strength does NOT change
-// that material, so the storage key `id = SHA256(material)` and every decryption
-// input stay identical across versions — only the PBKDF2 work factor changes.
+// `hashPin(pin) = SHA256(pin + pepper)`, where pepper is the PER-INSTALL random
+// pepper from install-pepper.js — the old build-time `SEALX_KEY` no longer exists).
+// Changing KDF strength does NOT change that material, so the storage key
+// `id = SHA256(material)` and every decryption input stay identical across versions
+// — only the PBKDF2 work factor changes.
 //
 //   v1: PBKDF2-SHA256 @ 100k  (sealx-core deriveKeyFromPin) — legacy, always decodable
 //   v2: PBKDF2-SHA256 @ 600k  (this file) — current default; 6x harder to brute-force
@@ -79,19 +82,30 @@ const decryptWith = (iterations: number | null) => (secret: string, ciphertext: 
 
 /**
  * Encodes and encrypts a private key using a two-layer encryption scheme for secure storage.
- * 
+ *
  * Layer 1: Encrypts the private key with keys derived from PIN + salt + nonce
  * Layer 2: Encrypts the entire record with PIN + address-specific salt
- * 
+ *
  * @param address - The wallet address associated with this private key
  * @param privateKey - The raw private key to encrypt
- * @param pin - User's PIN used for encryption
+ * @param pin - PIN *material* used for encryption (hashPin / hashPinLegacy output, never a raw PIN).
+ *   It also determines the storage id, because `id = SHA256(pin)`.
+ * @param pepperKind - Which pepper derived `pin`. MUST be the pepper that actually produced it:
+ *   this stamp is the only thing that tells an upgrade-detector whether the row still sits under the
+ *   historical public pepper. A KDF-only re-encryption of a legacy row keeps the legacy material, so
+ *   stamping the default 'install' there would hide the wallet from the protection-upgrade prompt
+ *   forever (and imply an id that the current pepper cannot reproduce).
  * @returns Encrypted storage record containing:
  *   - Double-encrypted private key
  *   - Initialization vectors
  *   - Salts for key derivation
  */
-export const encodePrivateKey = async (address: string, privateKey: string, pin: string) => {
+export const encodePrivateKey = async (
+    address: string,
+    privateKey: string,
+    pin: string,
+    pepperKind: PepperKind = PEPPER_KIND_CURRENT,
+) => {
     // First layer encryption - uses time-based nonce and random salt
     const nonce = Date.now().toString(); // Time-based nonce for uniqueness
     const salt = slatGenerator(); // Random salt for key derivation
@@ -121,13 +135,16 @@ export const encodePrivateKey = async (address: string, privateKey: string, pin:
 
     // Create final storage record with double-encrypted data
     const storeRecord: PrivateKeyStoreRecord = {
-        id: CryptoJS.SHA256(pin).toString(CryptoJS.enc.Hex),
+        id: recordIdFromMaterial(pin),  // SHA256(pin material) — see utils/record-identity.js
         address: address,                    // Wallet address as record ID
         encrypted: encryptedRecord.encrypted, // Double-encrypted private key
         iv: encryptedRecord.iv,         // IV for second layer encryption
         slat: salt1,                    // Salt for second layer key derivation
         kdfVersion: KDF_VERSION_CURRENT, // Decryption reads this to pick the right KDF
-        pepperVersion: SEALX_KEY_VERSION // Which pepper derived this record's id/material
+        // Marks the inner key as the sha256 variant so readers skip the legacy MD5 attempt entirely
+        // (that retry costs a full extra inner-layer PBKDF2 per wrong key otherwise).
+        pkKdf: 'sha256-v1',
+        pepperKind, // caller-declared: which pepper derived `pin`, and therefore this record's id
     };
     return storeRecord
 }

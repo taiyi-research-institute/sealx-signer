@@ -3,6 +3,7 @@ import type { SealxSession } from 'sealx-core';
 import { MessagerManager, SealxTopic, type Messager } from 'sealx-message';
 import type { SealxRequest } from 'sealx-message';
 import { ContentMessager } from 'sealx-message';
+import { contextAlive, getManifestVersion } from './context-guard';
 type SessionState = SealxSession
 type ReplyMessage = { success: boolean } | { error: string }
 const messager: Messager = MessagerManager.getMessager();
@@ -38,9 +39,14 @@ export const SealX = () => {
         }
     }, [setSession])
     useEffect(() => {
+        // getManifest() and the messager's chrome.* wiring both throw once the extension context is
+        // invalidated (the extension was reloaded while this page stayed open). getManifestVersion()
+        // flips the guard dead; re-check it before subscribing so we never touch the messager then.
         if (!version) {
-            setVersion(chrome.runtime.getManifest().version)
+            const v = getManifestVersion();
+            if (v) setVersion(v);
         }
+        if (!contextAlive()) return;
 
         const off = messager.on(SealxTopic.CONNECTED, onConnected)
         return () => {

@@ -16,6 +16,37 @@
 # Inherit gitleaks' built-in rule set (~200 detectors).
 useDefault = true
 
+# Custom detector for the exact shape of the historical mistake: a bare 64-char
+# hex literal (the default generic-api-key heuristic misses an unprefixed hex
+# string entirely). The `keywords` prefilter keeps the rule cheap and scoped to
+# content mentioning key/salt/pepper/secret/token; `entropy=3.5` (max ~4.0) keeps
+# it from flagging degenerate/repeated hex. Matches even when the value wraps to
+# its own line after `const FOO_KEY = \n '....'`. LEGACY_SEALX_KEY is intentionally
+# NOT allowlisted (see header) so the scheduled full-history scan stays advisory-RED.
+[[rules]]
+id = "sealx-high-entropy-hex-secret"
+description = "Bare 64-char hex literal in a file mentioning key/salt/pepper/secret/token"
+regex = '''\b[a-fA-F0-9]{64}\b'''
+entropy = 3.5
+keywords = ["key", "salt", "pepper", "secret", "token"]
+[rules.allowlist]
+description = "Public, versioned values that are NOT secrets (only within this rule)."
+condition = "AND"
+paths = [
+  # Public SHA-256 checksums in CI (gitleaks tarball) and the historical, PUBLIC
+  # LEGACY_SEALX_KEY pepper (documented in SECURITY.md: non-secret, must ship to
+  # migrate old records; env-overridable; real fix is Step-B rotation). The pepper
+  # literal now lives in the install-pepper module (shared with background-side code)
+  # as well as the legacy core/background reference.
+  '''^(?:\.github/workflows/|extension/src/core/background/index\.ts|extension/src/entries/background/utils/install-pepper\.js)''',
+]
+regexes = [
+  # The pinned gitleaks release tarball's public SHA-256 (a checksum, not a credential).
+  '''551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb''',
+  # The historical public LEGACY_SEALX_KEY pepper (see SECURITY.md).
+  '''7f35d4e45d3724baa39beb35202c6955a55e24fff815335c4c72b86d3b8ffa7c''',
+]
+
 [allowlist]
 description = "Verified non-secrets only. Add a line here ONLY with a justification comment."
 paths = [
@@ -23,6 +54,14 @@ paths = [
   '''_bmad/''',
   # Regenerated build output (also gitignored); never authored by hand.
   '''extension/dist_chrome/''',
+  # Generic generated/binary/hashed artifacts — not authored, high-entropy noise.
+  '''package-lock\.json$''',
+  '''pnpm-lock\.yaml$''',
+  '''.*\.map$''',
+  '''.*\.sarif$''',
+  '''.*\.tsbuildinfo$''',
+  '''.*/\.rollup\.cache/.*''',
+  '''.*/dist/.*''',
   # Test fixtures — dummy addresses embedded in data-key attributes.
   '''test/src/''',
   # Extension unit tests — use the already-public LEGACY_SEALX_KEY to build

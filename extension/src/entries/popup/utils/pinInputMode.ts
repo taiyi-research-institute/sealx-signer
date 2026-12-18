@@ -1,28 +1,55 @@
 import type { SealxRequest } from 'sealx-message';
-import { usePopupType } from '@src/hooks/usePopupType';
+import { usePopupType, prewarmPopupType, type PopupType } from '@src/hooks/usePopupType';
 import { useEffect, useState } from 'react';
 
 type ChromeWindowState = chrome.windows.windowStateEnum | 'unknown';
 
+// Same prewarm rationale as usePopupType: the window state is only known after an async
+// chrome.windows.getCurrent(), so a hook that starts at 'unknown' repaints and flips clickToType on
+// the login screen — the input box / "Click to enter PIN" flicker. main.tsx resolves it before mount.
+
+let cachedWindowState: ChromeWindowState | null = null;
+
+/** The current window's state, or 'unknown' when it cannot be determined. No React side effects. */
+export async function detectWindowState(): Promise<ChromeWindowState> {
+    try {
+        if (typeof chrome === 'undefined' || !chrome.windows?.getCurrent) {
+            return 'unknown';
+        }
+        const currentWindow = await chrome.windows.getCurrent();
+        return currentWindow.state || 'unknown';
+    } catch {
+        return 'unknown';
+    }
+}
+
+async function prewarmWindowState(): Promise<ChromeWindowState> {
+    if (cachedWindowState === null) {
+        cachedWindowState = await detectWindowState();
+    }
+    return cachedWindowState;
+}
+
+/**
+ * Resolve popup type + window state BEFORE the panel mounts and cache both, so the hooks seed
+ * synchronously on first render instead of repainting from 'unknown'. Called by main.tsx.
+ */
+export async function prewarmPanelMode(): Promise<{ popupType: PopupType; windowState: ChromeWindowState }> {
+    const [popupType, windowState] = await Promise.all([prewarmPopupType(), prewarmWindowState()]);
+    return { popupType, windowState };
+}
+
 export const usePinInputMode = (request?: SealxRequest | null) => {
     const { isSidePanel } = usePopupType();
-    const [windowState, setWindowState] = useState<ChromeWindowState>('unknown');
+    const [windowState, setWindowState] = useState<ChromeWindowState>(() => cachedWindowState ?? 'unknown');
 
     useEffect(() => {
         let mounted = true;
 
         const updateWindowState = async () => {
-            try {
-                if (typeof chrome === 'undefined' || !chrome.windows?.getCurrent) {
-                    if (mounted) setWindowState('unknown');
-                    return;
-                }
-
-                const currentWindow = await chrome.windows.getCurrent();
-                if (mounted) setWindowState(currentWindow.state || 'unknown');
-            } catch {
-                if (mounted) setWindowState('unknown');
-            }
+            const state = await detectWindowState();
+            if (cachedWindowState === null) cachedWindowState = state;
+            if (mounted) setWindowState(state);
         };
 
         const handleWindowChange = () => {

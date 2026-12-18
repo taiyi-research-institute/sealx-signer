@@ -1,0 +1,30 @@
+name: Token Expiry Check
+
+# The "don't forget" reminder. CI tokens (npm publish token, Chrome Web Store OAuth)
+# silently stop working when they expire or are revoked for non-use, and the failure only
+# surfaces at the next release — usually at the worst time. This job checks
+# scripts/ci-tokens.json every day and FAILS once a token is past its expiry (so GitHub's
+# scheduled-workflow notification reaches the repo owners), warning ~30 days ahead.
+#
+# Rotate the token, then update scripts/ci-tokens.json (the registry of names + dates).
+on:
+  schedule:
+    # Daily at 09:17 UTC. Off the :00 mark on purpose (scheduled-job congestion + jitter).
+    - cron: '17 9 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check CI token expiry
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check token expiry
+        run: node scripts/check-token-expiry.mjs

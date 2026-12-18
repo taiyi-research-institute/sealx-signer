@@ -10,6 +10,8 @@ import type { ReplyFunc } from 'sealx-message';
 import type { SealxSession } from 'sealx-core';
 import { useRequestStore } from '@src/core/state/request';
 import { requestCache, REQUEST_CACHE_KEY } from '@src/core/request-cache';
+import { resolveRequestIdentity, isSessionMatch } from './panel-identity';
+import { selectStartupRequest } from './startup-request';
 import {
   loginAnimatingRef,
   loginAnimatingMeta,
@@ -26,15 +28,14 @@ interface RequestContextProps {
 }
 
 /**
- * Check if session is expired or invalid
+ * Startup-only expiry gate: a session may start the panel if it exists and is unexpired.
+ * - Restored-request site (~527) is only a coarse expiry gate; its routing decision is
+ *   then identity-checked via `getTargetRoute` → `isSessionMatch`.
+ * - No-request site (~553) is the only truly expiry-only startup check (a cross-host
+ *   session collapses to null there after `setHost`).
  */
-const isSessionValid = (session: SealxSession | null, host?: string, userId?: string): boolean => {
-  if (!session) return false;
-  if (session.expire <= Date.now()) return false;
-  if (host && session.host !== host) return false;
-  if (userId && session.userId !== userId) return false;
-  return true;
-};
+const isSessionValid = (session: SealxSession | null): boolean =>
+  !!session && session.expire > Date.now();
 
 const REQUEST_ONLY_ROUTES = new Set(['/bind-pubkey', '/task-detail', '/task-home']);
 const PANEL_TRIGGER_MAX_AGE_MS = 10_000;
@@ -83,6 +84,15 @@ const getActiveTabHost = async () => {
     return url.host;
   } catch {
     return '';
+  }
+};
+
+const getActiveTabId = async (): Promise<number | null> => {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    return tab?.id ?? null;
+  } catch {
+    return null;
   }
 };
 
@@ -231,7 +241,8 @@ export const RequestContextProvider: React.FC<RequestContextProps> = ({ children
    */
   const getTargetRoute = useCallback(
     (req: SealxRequest, currentSession: SealxSession | null): string | null => {
-      const sessionValid = isSessionValid(currentSession, req.payload?.host, req.payload?.userId);
+      const identity = resolveRequestIdentity(req);
+      const sessionValid = isSessionMatch(currentSession, identity, Date.now());
 
       // For CONNECT requests
       if (req.topic === SealxTopic.CONNECT) {
@@ -332,9 +343,10 @@ export const RequestContextProvider: React.FC<RequestContextProps> = ({ children
         setHost(newHost);
         setUserId(newUserId);
         setTitle(newTitle);
-      } else if (req.header) {
-        if (req.header.host) setHost(req.header.host);
-        if (req.header.userId) setUserId(req.header.userId);
+      } else {
+        const identity = resolveRequestIdentity(req);
+        if (identity.host) setHost(identity.host);
+        if (identity.userId) setUserId(identity.userId);
       }
     },
     [setHost, setUserId],
@@ -407,13 +419,20 @@ export const RequestContextProvider: React.FC<RequestContextProps> = ({ children
           wasInitializing: initializing,
         });
         setRequest(req);
+        // Route BEFORE revealing the router subtree. The request→route effect (below) runs one commit
+        // AFTER `request` is set, so revealing here first would paint the authenticated route at the
+        // current path — Home — for one frame, and only then redirect. When an idle session has
+        // expired that redirect is to /login, and that one-frame Home is exactly the "home flashes
+        // then login" seen on first open after a long idle. routeByRequest reads the live session
+        // from the store (not the `request` state that hasn't committed yet), so it is correct here.
+        routeByRequest(req);
         setInitializing(false);
       } catch (error) {
         console.error('Error handling SealX request:', error);
         throw error;
       }
     },
-    [request.header?.requestId, request.topic, updateHostAndUserId, initializing],
+    [request.header?.requestId, request.topic, updateHostAndUserId, routeByRequest, initializing],
   );
 
   /**
@@ -476,17 +495,67 @@ export const RequestContextProvider: React.FC<RequestContextProps> = ({ children
     }
     let cachedRequest: SealxRequest | null = null;
     if (!openedByButton) {
+      // Non-gesture opens (icon click, reload) must still honor a pending business request
+      // instead of clearing the cache and flashing Home.
       const activeHost = await getActiveTabHost();
-      if (activeHost) {
-        console.warn('[TRACE-CONNECT:PANEL] initializeApplication active tab host', {
-          activeHost,
+      const activeTabId = activeHost ? await getActiveTabId() : null;
+      const pendingRequest = await requestCache.get(); // peek — do NOT consume yet
+      const restored = selectStartupRequest(pendingRequest, {
+        now: Date.now(),
+        activeTabId,
+      });
+      console.warn('[TRACE-RECOVER:PANEL] non-gesture startup decision', {
+        restoredTopic: restored?.topic,
+        wasNull: !pendingRequest,
+        activeTabId,
+      });
+      if (!restored) {
+        if (activeHost) {
+          console.warn('[TRACE-CONNECT:PANEL] initializeApplication active tab host', {
+            activeHost,
+          });
+          setHost(activeHost);
+        }
+        await requestCache.clear();
+        useRequestStore.getState().clearRequest();
+        if (REQUEST_ONLY_ROUTES.has(currentPath)) {
+          navigate('/', { replace: true });
+        }
+      } else {
+        const consumed = await requestCache.consume();
+        const restoredRequest = consumed ?? restored;
+        if (consumed && restored && consumed.header?.requestId !== restored.header?.requestId) {
+          console.warn('[TRACE-RECOVER:PANEL] restore peek/consume mismatch', {
+            peeked: restored.header?.requestId,
+            consumed: consumed.header?.requestId,
+          });
+        }
+        console.warn('[TRACE-RECOVER:PANEL] non-gesture startup restored pending request', {
+          topic: restoredRequest.topic,
+          requestId: restoredRequest.header?.requestId,
         });
-        setHost(activeHost);
-      }
-      await requestCache.clear();
-      useRequestStore.getState().clearRequest();
-      if (REQUEST_ONLY_ROUTES.has(currentPath)) {
-        navigate('/', { replace: true });
+        if (restoredRequest.once) {
+          restoredRequest.reply = (res, end?: boolean) => {
+            messager.reply(res, restoredRequest, end);
+          };
+        }
+        updateHostAndUserId(restoredRequest);
+        setRequest(restoredRequest);
+        const currentSession = useSessionStore.getState().session;
+        const identity = resolveRequestIdentity(restoredRequest);
+        // Decide the route, THEN reveal (see the handleRequest note) — otherwise the restored-request
+        // redirect to /login is preceded by one painted Home frame.
+        if (!isSessionMatch(currentSession, identity, Date.now())) {
+          navigate('/login', { replace: true });
+        } else {
+          const targetRoute = getTargetRoute(restoredRequest, currentSession);
+          if (targetRoute && targetRoute !== currentPath) {
+            navigate(targetRoute, { replace: true });
+          }
+        }
+        setInitializing(false);
+        initializedRef.current = true;
+        return;
       }
     } else {
       // Wait for the business request before rendering/routes.
@@ -506,6 +575,9 @@ export const RequestContextProvider: React.FC<RequestContextProps> = ({ children
         }
       }
 
+      // Gesture path only: openedByButton is guaranteed true inside this `else` branch,
+      // so a plain `cachedRequest` check is equivalent. The non-gesture path above either
+      // returns (restored) or falls through to the tail session check (not restored).
       if (cachedRequest) {
         const restoredRequest = cachedRequest;
         console.warn('[TRACE-CONNECT:PANEL] initializeApplication found cachedRequest', {
@@ -521,10 +593,10 @@ export const RequestContextProvider: React.FC<RequestContextProps> = ({ children
           };
         }
         setRequest(restoredRequest);
-        setInitializing(false);
-        initializedRef.current = true;
         const currentSession = useSessionStore.getState().session;
         const sessionValid = isSessionValid(currentSession);
+        // Route, THEN reveal (see the handleRequest note): navigating to /login after already
+        // clearing `initializing` is what let Home paint for one frame on an expired session.
         if (!sessionValid) {
           navigate('/login', { replace: true });
         } else {
@@ -533,6 +605,8 @@ export const RequestContextProvider: React.FC<RequestContextProps> = ({ children
             navigate(targetRoute, { replace: true });
           }
         }
+        setInitializing(false);
+        initializedRef.current = true;
         return;
       } else {
         // Button-triggered panel without a request: stop loading and return home.
@@ -541,8 +615,15 @@ export const RequestContextProvider: React.FC<RequestContextProps> = ({ children
           elapsed: Date.now() - requestRecoverStart,
           totalElapsed: Date.now() - initStart,
         });
+        // Reveal at the route the session warrants. Falling back to '/' with an expired/absent
+        // session would paint Home, which RootLayout.checkRoute then bounces to /login one commit
+        // later — the same visible flash, just via a different branch.
+        if (!isSessionValid(useSessionStore.getState().session)) {
+          navigate('/login', { replace: true });
+        } else {
+          navigate('/', { replace: true });
+        }
         setInitializing(false);
-        navigate('/', { replace: true });
         initializedRef.current = true;
         return;
       }
@@ -592,7 +673,7 @@ export const RequestContextProvider: React.FC<RequestContextProps> = ({ children
 
     setInitializing(false);
     initializedRef.current = true;
-  }, [consumePanelTriggerSource, navigate, setHost, setUserId, setSession]);
+  }, [consumePanelTriggerSource, navigate, setHost, setUserId, setSession, updateHostAndUserId]);
 
   /**
    * Setup messager listener - runs once on mount

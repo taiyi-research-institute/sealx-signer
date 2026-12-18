@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# pre-commit — block staging NEW secrets.
+# pre-commit — block staging NEW secrets or key material.
 #
-# Strategy: run the normal secret scan on the staged commit. The historical
-# hardcoded key (LEGACY_SEALX_KEY) was committed long ago, so it is NOT on the
-# staged diff and will not block innocuous commits. The full-history enforcement
-# lives in CI; see SECURITY.md. If a secret is ever introduced it is caught here.
+# Strategy: run the secret scan on the staged commit, then block forbidden key
+# files / PEM private-key bodies. The historical hardcoded key (LEGACY_SEALX_KEY)
+# was committed long ago, so it is NOT on the staged diff and won't block
+# innocuous commits; the full-history scan runs as a scheduled advisory CI job.
+# If a NEW secret or key is introduced it is caught here.
 set -euo pipefail
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
@@ -17,4 +18,11 @@ if ! gitleaks_run_staged; then
     exit 1
 fi
 
-echo "✔ pre-commit: no new secrets staged."
+# Block key material by file name and PEM private-key body (public certs allowed).
+if ! check_forbidden_files; then
+    gate_blocked "forbidden-files (staged)" \
+        "Do not commit private keys / keystores; keep them outside the repo. Public certs use *.crt/*.cer/*.pub."
+    exit 1
+fi
+
+echo "✔ pre-commit: no new secrets or key material staged."

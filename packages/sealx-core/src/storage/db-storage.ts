@@ -107,6 +107,31 @@ export class IndexedDBWrapper implements StorageLike {
         });
     }
 
+    /**
+     * All keys in the store. Public storage helper; the shipped extension code deletes specific
+     * records via `getAll()` + targeted `removeItem`, so this is not currently relied on internally.
+     */
+    async getAllKeys(): Promise<string[]> {
+        return this.withStore('readonly', store => {
+            return new Promise((resolve, reject) => {
+                const req = store.getAllKeys();
+                req.onsuccess = () => resolve((req.result as string[]) ?? []);
+                req.onerror = () => reject(req.error);
+            });
+        });
+    }
+
+    /** All values in the store. */
+    async getAll<T = any>(): Promise<T[]> {
+        return this.withStore('readonly', store => {
+            return new Promise((resolve, reject) => {
+                const req = store.getAll();
+                req.onsuccess = () => resolve((req.result as T[]) ?? []);
+                req.onerror = () => reject(req.error);
+            });
+        });
+    }
+
     async clear(): Promise<void> {
         return this.withStore('readwrite', store => {
             return new Promise((resolve, reject) => {

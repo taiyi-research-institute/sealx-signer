@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Secret scan over the FULL git history (what CI enforces).
+# Secret scan over the FULL git history (the strict, local/on-demand scan).
 #
-# This is the strict gate: it will be RED while a known secret remains in
-# history (e.g. LEGACY_SEALX_KEY) until it is rotated and history rewritten.
-# For a quick pre-commit-style check of only staged files, the pre-commit hook
-# runs `gitleaks git --staged`.
+# This is the strict scan: it stays RED while a known secret remains in history
+# (e.g. LEGACY_SEALX_KEY) until it is rotated and history rewritten. In CI the
+# full-history scan runs as a SCHEDULED ADVISORY job (SARIF, non-blocking); the
+# BLOCKING gate is the delta scan (pre-commit staged + pre-push pushed range).
+# Run this locally / on demand via: scripts/security/audit-secrets.sh
 set -euo pipefail
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"

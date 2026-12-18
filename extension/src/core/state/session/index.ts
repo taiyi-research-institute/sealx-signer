@@ -4,6 +4,7 @@ import { sessionKey } from '@src/core/utils/helper';
 import { type SealxSession } from 'sealx-core';
 import { createStore } from '../internal/createStore';
 import { withSelectors } from '../internal/withSelectors';
+import { clearAuthSecret } from '@src/entries/popup/state/auth-secret';
 
 // import { now } from 'lodash';
 
@@ -32,6 +33,14 @@ export interface SessionState {
     logout: () => void
     isSessionConsistent: () => boolean
     clearAllSession: () => void
+}
+
+// Removes any authSecret field from a session object so it can never be persisted.
+const stripSession = (s: SealxSession | null): SealxSession | null => {
+    if (!s) return s
+    const copy: SealxSession & { authSecret?: string } = { ...s }
+    delete copy.authSecret
+    return copy
 }
 
 export const sessionStore = createStore<SessionState>((set, get) => ({
@@ -87,6 +96,8 @@ export const sessionStore = createStore<SessionState>((set, get) => ({
         const key = sessionKey(host, userId)
         delete state.sessionMap[key]
         set({ ...state, session: null })
+        // Drop the in-memory auth secret too so a logged-out panel never signs.
+        clearAuthSecret()
     },
     isSessionConsistent: () => {
         const state = get()
@@ -107,7 +118,19 @@ export const sessionStore = createStore<SessionState>((set, get) => ({
 }), {
     persist: {
         name: 'session',
-    }
+        // Defense-in-depth: persist a STRICT whitelist of data fields only. stripSession()
+        // removes any authSecret field from a session object so it can never reach
+        // chrome.storage.local (disk). Actions are re-provided by this initializer on
+        // rehydrate (zustand merges persisted data over the initializer output).
+        partialize: (state) => ({
+            host: state.host,
+            userId: state.userId,
+            session: stripSession(state.session),
+            sessionMap: Object.fromEntries(
+                Object.entries(state.sessionMap).map(([k, v]) => [k, stripSession(v)]),
+            ),
+        } as SessionState), // cast: only data fields are persisted; actions come from the initializer on rehydrate
+    },
 })
 
 export const useSessionStore = withSelectors(sessionStore)

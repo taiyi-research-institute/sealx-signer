@@ -292,7 +292,54 @@ export class GoogleDrive {
     }
 
     /**
+     * 删除指定文件 ID 的文件
+     * @param fileId - 文件 ID
+     */
+    async deleteFileById(fileId: string): Promise<void> {
+        const token = await this.ensureToken();
+        try {
+            const deleteResponse = await this.fetchWithRetry(
+                `${this.baseUrl}/${fileId}`,
+                { method: 'DELETE', headers: { 'Authorization': `Bearer ${token}` } }
+            );
+            if (!deleteResponse.ok) {
+                console.warn(`Failed to delete file ${fileId}: ${deleteResponse.statusText}`);
+            }
+        } catch (error) {
+            console.warn(`Error deleting file ${fileId}:`, error);
+        }
+    }
+
+    /**
+     * 重命名文件（保留其内容与 ID）
+     * @param fileId - 文件 ID
+     * @param newName - 新文件名
+     */
+    async renameFile(fileId: string, newName: string): Promise<void> {
+        const token = await this.ensureToken();
+        const response = await this.fetchWithRetry(
+            `${this.baseUrl}/${fileId}`,
+            {
+                method: 'PATCH',
+                headers: {
+                    'Authorization': `Bearer ${token}`,
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({ name: newName }),
+            }
+        );
+        if (!response.ok) {
+            throw new Error(`Rename failed: ${response.statusText}`);
+        }
+    }
+
+    /**
      * 上传文件到 Google Drive
+     *
+     * Order matters: the new content is uploaded FIRST (under a unique name), and only after the
+     * upload succeeds is the previous `fileName` deleted and the new file renamed into place. The
+     * old code deleted before uploading, so a failed upload after a successful delete destroyed
+     * the only backup.
      * @param fileName - 文件名
      * @param content - 文件内容
      * @returns {Promise<string>} 上传文件的 ID
@@ -304,11 +351,10 @@ export class GoogleDrive {
         // 获取或创建文件夹
         const folderId = await this.getOrCreateFolder();
 
-        // 删除已存在的同名文件
-        await this.deleteExistingFile(fileName, folderId);
-
+        // 1) Upload under a unique temporary name so we never clobber the only good backup.
+        const tmpName = `${fileName}.uploading-${Date.now()}`;
         const metadata = {
-            name: fileName,
+            name: tmpName,
             mimeType: 'text/plain',
             parents: [folderId]
         };
@@ -331,6 +377,10 @@ export class GoogleDrive {
         }
 
         const result = await response.json();
+
+        // 2) Upload succeeded → now delete the previous backup by name, then rename into place.
+        await this.deleteExistingFile(fileName, folderId);
+        await this.renameFile(result.id, fileName);
         return result.id;
     }
 

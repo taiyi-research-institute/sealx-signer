@@ -2,7 +2,7 @@
 import './styles.css';
 import { Password } from '../password';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { login, migrateSessionKey } from '@src/core/background';
+import { login, reportPinPolicy } from '@src/core/background';
 import messager from '@src/core/messager';
 // import { localStorageWrapper } from 'sealx-core';
 import { useRequestContext } from '@src/hooks/useRequestContextHook';
@@ -12,8 +12,9 @@ import { lockLogin } from '../../state/session';
 import { SealxTopic } from 'sealx-message';
 import type { ReplyFunc } from 'sealx-message';
 import { usePinInputMode } from '../../utils/pinInputMode';
+import { evaluatePin } from '../../utils/pin-policy';
 import { useSessionStore } from '@src/core/state';
-import type { ConnectionRequest } from 'sealx-message';
+import { resolveRequestIdentity } from '@src/providers/panel-identity';
 import { loginAnimatingRef, loginAnimatingMeta } from '@src/core/state/login-animating';
 import sealxLogoSvg from '@assets/svg/sealx-logo.svg?raw';
 import { VersionFooter } from '../version-footer';
@@ -61,27 +62,30 @@ export default function Login() {
       loginDone: loginDoneRef.current,
     });
     latestTopicRef.current = request.topic;
-    if (request.topic === SealxTopic.LOGIN || request.topic === SealxTopic.CONNECT) {
+    if (
+      request.topic === SealxTopic.LOGIN ||
+      request.topic === SealxTopic.CONNECT ||
+      request.topic === SealxTopic.BIND_PK ||
+      request.topic === SealxTopic.SIGN ||
+      request.topic === SealxTopic.BATCH_SIGN
+    ) {
       reply.current = request.reply ?? null;
-      const connectRequest = request as ConnectionRequest;
-      if (!userId) {
-        const inferredUserId = connectRequest.payload?.userId || connectRequest.header?.userId;
-        console.warn(
-          '[TRACE-CONNECT:LOGIN] WARNING: no userId in context for LOGIN/CONNECT topic',
+      const identity = resolveRequestIdentity(request);
+      if (!userId && identity.userId) {
+        console.debug(
+          '[TRACE-CONNECT:LOGIN] inferred userId from request identity',
           request,
-          inferredUserId,
+          identity.userId,
         );
-
-        setUserId(inferredUserId || '');
+        setUserId(identity.userId);
       }
-      if (!activeTabHost) {
-        const inferredHost = connectRequest.payload?.host || connectRequest.header?.host;
-        console.warn(
-          '[TRACE-CONNECT:LOGIN] WARNING: no activeTabHost in context for LOGIN/CONNECT topic',
+      if (!activeTabHost && identity.host) {
+        console.debug(
+          '[TRACE-CONNECT:LOGIN] inferred activeTabHost from request identity',
           request,
-          inferredHost,
+          identity.host,
         );
-        setActiveTabHost(inferredHost || '');
+        setActiveTabHost(identity.host);
       }
     }
   }, [request.topic, request.reply, setUserId, userId, request, setActiveTabHost, activeTabHost]);
@@ -139,7 +143,8 @@ export default function Login() {
       passwordChangeCountRef.current++;
       const callIndex = passwordChangeCountRef.current;
       console.warn(`[TRACE-CONNECT:LOGIN] handlePasswordChange #${callIndex}`, {
-        value,
+        // Length only. `value` IS the PIN on this path (every keystroke of it), and a shorthand
+        // `value,` here survived the H1 sweep because the guard regex looked for `value:`.
         valueLen: value.length,
         loginRequestTopic: request.topic,
         userId,
@@ -162,8 +167,11 @@ export default function Login() {
           activeTabHost,
         });
         try {
-          // Upgrade any legacy-pepper record to the current pepper before login.
-          await migrateSessionKey(value);
+          // NOTE: pepper migration is NOT run silently here anymore. Unlock works via
+          // dual-material resolution (state/resolvePrivateKeyRecord), and the upgrade is offered
+          // deliberately on the /security-upgrade screen (reached from Home), so the user is
+          // prompted rather than silently migrated. Per-record KDF upgrades still happen
+          // transparently inside getPrivateKey on this unlock.
           const res = await login(value, userId, activeTabHost);
           console.warn(`[TRACE-CONNECT:LOGIN] login result #${loginCallIndex}`, {
             resUserId: res?.userId,
@@ -173,6 +181,16 @@ export default function Login() {
           });
           if (res) {
             loginDoneRef.current = true;
+            // The SW never sees a raw PIN, so the rating can only happen here — the one moment the
+            // wallet unlocks with the PIN in hand. Only the verdict (level + reason codes) is sent;
+            // the PIN itself never leaves the panel. Best-effort: a failed report must not fail the
+            // login, and 'strong' is a no-op on the SW side.
+            const assessment = evaluatePin(value);
+            // Report EVERY level, 'strong' included: a strong verdict must reach the SW so it can
+            // CLEAR a stored weak/fair rating. Skipping strong left a PIN the user later strengthened
+            // naging "your PIN is weak" for up to the 120-day freshness window.
+            reportPinPolicy({ level: assessment.level, reasons: assessment.reasons }).catch(() => {});
+            // login() strips authSecret at the source (core/background); res is secret-free.
             setSession(res);
             messager.session = res;
             // 仅 CONNECT/LOGIN topic 才 reply session 给 Background
@@ -269,6 +287,14 @@ export default function Login() {
                 ? `Too many incorrect attempts. Your account is locked for ${maxLockTime} minutes. ${countdown} left.`
                 : `You have ${attempt} attempt${attempt !== 1 ? 's' : ''} remaining. `}
             </div>
+            {/* Case-sensitivity is stated here because this is where a case mistake costs the most:
+                the input never case-folds, so "Ab1234" and "ab1234" are different PINs and a locked
+                user has no recovery path but the reset flow. */}
+            {attempt > 0 && (
+              <div className='text-center w-full px-[1.5rem] mt-[0.375rem] text-[0.875rem] font-[600] leading-[1.45] text-[#000]/45'>
+                Your PIN is case-sensitive and can contain letters as well as numbers.
+              </div>
+            )}
           </>
         )}
         <div className="absolute bottom-[24px] w-full text-center">

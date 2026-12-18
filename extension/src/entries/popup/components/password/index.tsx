@@ -7,12 +7,19 @@ import {
   useState,
 } from 'react';
 import './styles.css';
+import { PIN_LENGTH, sanitizePin } from '../../utils/pin-policy';
 
 interface PasswordProps extends Omit<
   React.HTMLAttributes<HTMLDivElement>,
   'onChange'
 > {
   onChange?: (value: string) => void;
+  /**
+   * Fires when typed/pasted input had to be discarded (a symbol, a space, or anything past the
+   * 6th character). Without this the box silently mangles "My P@ss1234" into "MyPss1" and the user
+   * sets a PIN that is not the one they think they set.
+   */
+  onDiscard?: (info: { dropped: boolean }) => void;
   errorIndex?: number;
   password?: string;
   readonly?: boolean;
@@ -23,6 +30,7 @@ interface PasswordProps extends Omit<
 
 export const Password = ({
   onChange,
+  onDiscard,
   readonly = false,
   errorIndex = -1,
   password = '',
@@ -33,8 +41,8 @@ export const Password = ({
 }: PasswordProps) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const passwordRef = useRef(password.slice(0, 6));
-  const [draftPassword, setDraftPassword] = useState(password.slice(0, 6));
+  const passwordRef = useRef(password.slice(0, PIN_LENGTH));
+  const [draftPassword, setDraftPassword] = useState(password.slice(0, PIN_LENGTH));
   const [isFocused, setIsFocused] = useState(false);
   const requestKey = clickToTypeKey || 'default';
   const activationKey = `${requestKey}:${clickToType ? 'manual' : 'direct'}`;
@@ -52,7 +60,7 @@ export const Password = ({
   const userLeftRef = useRef(false);
   const previousRequiresClickToTypeRef = useRef(false);
   const MAX_RETRY = 6;
-  const displayPassword = draftPassword || password.slice(0, 6);
+  const displayPassword = draftPassword || password.slice(0, PIN_LENGTH);
   const requiresClickToType = clickToType && autoFocus && !readonly;
   const hasUserActivated =
     activationState.key === activationKey
@@ -62,13 +70,15 @@ export const Password = ({
     requiresClickToType && !hasUserActivated && !displayPassword;
   const shouldAutoFocus = autoFocus && !isActivationPending;
   const chars = useMemo(
-    () => displayPassword.padEnd(6, '').split(''),
+    () => displayPassword.padEnd(PIN_LENGTH, '').split(''),
     [displayPassword],
   );
   const activeIndex = useMemo(() => {
     if (errorIndex > -1) return errorIndex;
     const firstEmpty = chars.findIndex((c) => !c);
-    return firstEmpty !== -1 ? firstEmpty : Math.min(displayPassword.length, 5);
+    return firstEmpty !== -1
+      ? firstEmpty
+      : Math.min(displayPassword.length, PIN_LENGTH - 1);
   }, [chars, displayPassword.length, errorIndex]);
 
   const setUserActivated = useCallback(
@@ -92,10 +102,11 @@ export const Password = ({
   }, [activationKey, requestKey, requiresClickToType]);
 
   useEffect(() => {
-    const normalizedPassword = password.slice(0, 6);
+    const normalizedPassword = password.slice(0, PIN_LENGTH);
+    // Length only — this trace used to print the whole PIN (from/to) on every prop change.
     console.warn('[TRACE-CONNECT:PWD] password prop changed', {
-      from: passwordRef.current,
-      to: normalizedPassword,
+      fromLength: passwordRef.current.length,
+      toLength: normalizedPassword.length,
       requiresClickToType,
       isActivationPending,
     });
@@ -160,20 +171,26 @@ export const Password = ({
 
   // Keyboard relay for side panel in browser fullscreen:
   // The side panel doesn't receive keyboard events when the web page has focus.
-  // Use chrome.storage.session — ALL tabs' content scripts hear onChanged,
+  // Use chrome.storage.local — ALL tabs' content scripts hear onChanged for the local area,
   // so we don't need to know which tab has the content script.
+  //
+  // NOT storage.session: the background sets session access to TRUSTED_CONTEXTS
+  // (entries/background/index.ts), and at that level content scripts cannot access
+  // chrome.storage.session and receive no onChanged events for it — the relay never armed.
+  // The payload is only an arm timestamp (no secret), and the content side auto-disarms after
+  // PIN_KEY_RELAY_TIMEOUT_MS, so persisting a stale value is harmless (it arms on change only).
   useEffect(() => {
     if (!shouldAutoFocus || readonly) return;
     if (document.body.getAttribute('popup-mode') !== 'sidepanel') return;
-    console.log('[Password:relay] requesting ARM via storage.session');
-    chrome.storage.session
+    console.log('[Password:relay] requesting ARM via storage.local');
+    chrome.storage.local
       .set({ sealxArmKeyRelay: Date.now() })
       .catch(() => {});
     return () => {
       console.log(
-        '[Password:relay] unmounting — setting STOP via storage.session',
+        '[Password:relay] unmounting — setting STOP via storage.local',
       );
-      chrome.storage.session.set({ sealxArmKeyRelay: 0 }).catch(() => {});
+      chrome.storage.local.set({ sealxArmKeyRelay: 0 }).catch(() => {});
     };
   }, [shouldAutoFocus, readonly]);
 
@@ -290,17 +307,18 @@ export const Password = ({
   const emitPasswordChange = useCallback(
     (value: string) => {
       if (readonly) return;
-      const nextPassword = value.replace(/[^a-zA-Z0-9]/g, '').slice(0, 6);
+      // One rule, owned by pin-policy: 6 characters, ASCII letters and digits only, case preserved.
+      const { value: nextPassword, dropped } = sanitizePin(value);
+      if (dropped) onDiscard?.({ dropped: true });
       if (nextPassword) {
         setUserActivated(true);
       }
       passwordRef.current = nextPassword;
       setDraftPassword(nextPassword);
-      //   console.warn('[TRACE-CONNECT:PWD] emitPasswordChange', { value, nextPassword, readonly, isActivationPending })
       onChange?.(nextPassword);
       requestAnimationFrame(focusInput);
     },
-    [focusInput, onChange, readonly, setUserActivated],
+    [focusInput, onChange, onDiscard, readonly, setUserActivated],
   );
 
   const appendCharacter = useCallback(
@@ -319,7 +337,8 @@ export const Password = ({
     const handleRelayedKeyDown = (message: Record<string, unknown>) => {
       if (message?.type !== 'sealx-pin-keydown') return;
       const key = typeof message.key === 'string' ? message.key : '';
-      console.log('[Password:relayedKey] received via relay:', key);
+      // Do NOT log `key`: on this path every character IS a PIN character, so this line used to
+      // print the whole PIN to the console, one char at a time, on every fullscreen unlock.
 
       if (/^[a-zA-Z0-9]$/.test(key)) {
         appendCharacter(key);
@@ -343,9 +362,10 @@ export const Password = ({
       if (isOwnInput) return;
       if (isEditableTarget && !isInsidePassword) return;
 
+      // Keys and the accumulated PIN are never logged: this handler sees every PIN keystroke.
       console.warn('[TRACE-CONNECT:PWD] handleGlobalKeyDown', {
-        key: event.key,
-        currentPassword: passwordRef.current,
+        isalnumKey: /^[a-zA-Z0-9]$/.test(event.key),
+        passwordLength: passwordRef.current.length,
         isOwnInput,
         isInsidePassword,
         isEditableTarget,
@@ -443,7 +463,7 @@ export const Password = ({
         autoCorrect='off'
         autoCapitalize='off'
         spellCheck={false}
-        maxLength={6}
+        maxLength={PIN_LENGTH}
         value={displayPassword}
         readOnly={readonly}
         autoFocus={shouldAutoFocus}
@@ -468,7 +488,7 @@ export const Password = ({
         onChange={handleInputChange}
         onPaste={handlePaste}
       />
-      {Array.from({ length: 6 }).map((_, i) => (
+      {Array.from({ length: PIN_LENGTH }).map((_, i) => (
         <div
           key={i}
           className={`password bg-surface-secondary flex items-center justify-center
@@ -477,7 +497,7 @@ export const Password = ({
           aria-hidden='true'
         >
           {chars[i] && <span className='password-mask-dot' />}
-          {isFocused && i === activeIndex && displayPassword.length < 6 && (
+          {isFocused && i === activeIndex && displayPassword.length < PIN_LENGTH && (
             <span className='password-caret' />
           )}
         </div>

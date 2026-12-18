@@ -1,0 +1,73 @@
+name: Release Packages
+
+# Publish the packages/* libraries to the public npm registry via Changesets.
+#
+# Flow (Version-PR + publish-on-merge):
+#   * With pending changesets on main -> opens/updates a "Version Packages" PR that
+#     runs `changeset version` (bumps versions AND internal ranges).
+#   * When that PR merges (no pending changesets) -> runs `pnpm publish -r`, which
+#     publishes ONLY the changed packages in dependency order and rewrites
+#     `workspace:^` to real `^x.y.z` at pack time, then `changeset tag` tags each.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  id-token: write   # npm provenance
+
+concurrency:
+  group: release-packages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Version / publish packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '10'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check CI token expiry
+        # Fail fast if the publish token has lapsed, instead of dying mid-publish with a cryptic
+        # auth error. Registry + dates: scripts/ci-tokens.json.
+        run: node scripts/check-token-expiry.mjs
+
+      - name: Build all packages (against local workspace deps)
+        run: pnpm -r build
+
+      - name: Create Version PR or publish
+        uses: changesets/action@v1
+        with:
+          version: pnpm run version-packages
+          publish: pnpm run ci:publish
+          commit: "chore: release packages"
+          title: "chore: release packages"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # npm publish token. changesets/action uses NPM_TOKEN to detect the registry; the
+          # actual `pnpm publish -r` authenticates via setup-node's .npmrc, which reads
+          # NODE_AUTH_TOKEN. Both point at the SAME secret so the two read-paths can't drift.
+          # The name is CREGIS_KIT_NPM_TOKEN (the historical NPM_TOKEN secret may still exist;
+          # this is the one to keep and rotate). Its expiry is recorded in scripts/ci-tokens.json
+          # and preflight-checked above. Provenance uses GitHub OIDC (id-token: write) — no long-
+          # lived token for that path — and only works in this CI context.
+          NPM_TOKEN: ${{ secrets.CREGIS_KIT_NPM_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ secrets.CREGIS_KIT_NPM_TOKEN }}

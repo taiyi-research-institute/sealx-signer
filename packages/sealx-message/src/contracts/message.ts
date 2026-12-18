@@ -14,6 +14,7 @@ export type Topic = string
  * @property requestId - Unique identifier for the request.
  * @property sessionId - Identifier for the session associated with the request.
  * @property action - The action to be performed, of type Action.
+ * @property receivedAt - Wall-clock ms timestamp stamped by the background when a request is cached; used to judge freshness on panel startup.
  */
 export interface SealxHeader {
     host: string
@@ -23,6 +24,16 @@ export interface SealxHeader {
     messagerId: string
     tabId?: number
     fullscreen?: boolean
+    receivedAt?: number
+    /**
+     * Transport-level origin, stamped by the background from the real
+     * chrome.runtime.MessageSender on receipt (sender.origin ?? sender.url). An extension
+     * page (popup/side panel) yields `chrome-extension://<id>/...`; anything forwarded by a
+     * content script yields the web-page URL. A web page cannot forge this.
+     */
+    senderOrigin?: string
+    /** HMAC auth envelope for panel-originated sensitive requests (SIGN/BIND_PK). */
+    _auth?: { sessionId: string; issuedAt: number; requestId: string; sig: string }
 }
 
 export interface SealxTopicEvent<T = Topic> {

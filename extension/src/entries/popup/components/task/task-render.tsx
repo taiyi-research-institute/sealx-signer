@@ -1,6 +1,6 @@
-import DOMPurify from 'dompurify';
 import type React from 'react';
 import { useCallback, useEffect, useMemo, useState, memo, useRef } from 'react';
+import { sanitizePanelHtml, sanitizeTemplateHtml } from '../../utils/safe-html';
 import {
   convertToISOFormat,
   type SignContent,
@@ -188,7 +188,11 @@ export const DefaultTemplateRender = memo(
         template: templates[props.command] ?? '',
       });
       if (type === 'rendered') {
-        setSafeHtml(DOMPurify.sanitize(output));
+        // Our OWN bundled template rendered with the site's values (sandbox type==='render'): the
+        // template string is a build-time constant, so its class-based layout and svg icons must
+        // survive — that is what sanitizeTemplateHtml allows and sanitizePanelHtml (site policy)
+        // would strip. See safe-html.js "trusted bundled templates".
+        setSafeHtml(sanitizeTemplateHtml(output));
         // 可以在这里更新 UI 或执行后续逻辑
       }
       if (type === 'error') {
@@ -202,7 +206,9 @@ export const DefaultTemplateRender = memo(
       // Sanitize and render the template with context
       return (
         <div
-          dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(safeHtml) }}
+          // Already sanitized by sanitizePanelHtml at the store boundary; re-sanitizing
+          // sanitized markup is an mXSS risk, not a second defence.
+          dangerouslySetInnerHTML={{ __html: safeHtml }}
         ></div>
       );
     }
@@ -409,7 +415,7 @@ export interface OutsideTemplateRenderProps extends React.HTMLAttributes<HTMLDiv
  */
 export const OutsideTemplateRender = memo(
   ({ render, ...props }: OutsideTemplateRenderProps) => {
-    const safeHtml = DOMPurify.sanitize(render);
+    const safeHtml = sanitizePanelHtml(render);
     const className = `sx-outside-template ${props.className ?? ''}`.trim();
     return (
       <div
@@ -438,6 +444,17 @@ const getSigningFailureMessage = (res: unknown) => {
   );
 };
 
+// Error codes that mean the session must be re-established (re-unlock). A request
+// identity that no longer matches the live session surfaces as SESSION_MISMATCH from
+// the SIGN handler, so it takes the same re-unlock path as an expiry or auth failure.
+const SESSION_RESET_CODES = new Set([
+  'SESSION_EXPIRED',
+  'SESSION_MISMATCH',
+  'AUTH_INVALID',
+]);
+const isSessionResetCode = (code: string | undefined) =>
+  !!code && SESSION_RESET_CODES.has(code);
+
 /**
  * Handles the signing operation when user clicks "Sign to Approve"
  * - Logs the signing content and task ID for debugging
@@ -462,7 +479,7 @@ const onApproval = async (
           signContent.signContent,
         )) as { signature: string; errorCode?: string } | null;
         if (!res?.signature) {
-          if ((res as any)?.errorCode === 'SESSION_EXPIRED') {
+          if (isSessionResetCode(res?.errorCode)) {
             props.setSigning?.(false);
             props.onSessionExpired?.();
             return;
@@ -486,7 +503,7 @@ const onApproval = async (
         props.signContent,
       )) as { signature: string; errorCode?: string } | null;
       if (!res?.signature) {
-        if ((res as any)?.errorCode === 'SESSION_EXPIRED') {
+        if (isSessionResetCode(res?.errorCode)) {
           props.setSigning?.(false);
           props.onSessionExpired?.();
           return;
