@@ -138,7 +138,7 @@ export class IndexedDBWrapper implements StorageLike {
                 const req = store.clear();
                 req.onsuccess = () => {
                     // Notify all listeners that their values have been cleared
-                    this.listeners.forEach((callbacks, key) => {
+                    this.listeners.forEach((callbacks) => {
                         callbacks.forEach(cb => cb(null, null));
                     });
                     resolve();
