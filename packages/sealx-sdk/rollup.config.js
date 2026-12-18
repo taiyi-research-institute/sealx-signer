@@ -28,7 +28,13 @@ export default [
             commonjs(),
             typescript({ tsconfig: './tsconfig.json' }),
         ],
-        external: ['react', 'lodash'], // 根据需要排除依赖
+        // Keep the sibling workspace packages EXTERNAL so the published sdk does NOT
+        // bundle its own (stale) copy of sealx-core / sealx-message. They are declared
+        // dependencies, so consumers install the real, current versions — and the sdk's
+        // own output stays small. Bundling them previously embedded a snapshot built
+        // against an OLD core (including its lodash bug) and a changed core never reached
+        // the user. `lodash/template.js` is external for the same per-method reason as core.
+        external: ['react', 'lodash/template.js', 'sealx-core', 'sealx-message'],
     },
 
     // 类型声明构建：输出 .d.ts
