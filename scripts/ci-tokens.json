@@ -12,6 +12,15 @@
       "note": "Publish rights to sealx-core, sealx-message, sealx-sdk. Rotate before expiry and update this date."
     },
     {
+      "name": "RELEASE_PAT",
+      "usedBy": ".github/workflows/release-packages.yml",
+      "provider": "github-pat",
+      "kind": "fine-grained PAT",
+      "setOn": "2026-12-18",
+      "expiresOn": "2027-03-18",
+      "note": "Repo-scoped PAT passed to changesets/action (github-token) so it can open the Version PR, which the built-in GITHUB_TOKEN is forbidden from doing by the ORG Actions policy (can_approve_pull_request_reviews=false; repo/org API to flip it returns 409/403). Scope: Contents R/W + Pull requests R/W + Metadata R on taiyi-research-institute/sealx-signer. PLACEHOLDER expiry (GitHub's 90-day default) — set expiresOn to the exact date shown on the token page. See task: enable org policy."
+    },
+    {
       "name": "CHROME_REFRESH_TOKEN",
       "usedBy": ".github/workflows/release-extension.yml",
       "provider": "google-oauth",
