@@ -2,9 +2,8 @@
 import { TabManager } from "sealx-core";
 import MessagerBase from "./messager";
 // import browser from "webextension-polyfill";
-import { MessageChannel, SealxTopic } from "../enums";
-import { type MessageSend, type SealxRequest } from "../contracts";
-import { type SealxResponse } from "../contracts/response";
+import { MessageChannel } from "../enums";
+import { type SealxRequest } from "../contracts";
 
 const ignoreMissingReceiver = (error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);

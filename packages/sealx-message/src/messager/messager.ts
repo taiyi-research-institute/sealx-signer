@@ -7,7 +7,6 @@ import {
   TOPIC_PREFIX,
   type SealxRequest,
   type MessageReply,
-  type MessageSendStream,
   type OffMessageListener,
   type SealxHeader,
   type MessageBeforeSendHook,
@@ -16,7 +15,7 @@ import {
 // import { Message } from "../contracts/message";
 import { type SealxResponse } from '../contracts/response';
 import { MessageChannel, SealxTopic } from '../enums';
-import { TabManager, type SealxSession, type SealxSigner } from 'sealx-core';
+import { type SealxSession } from 'sealx-core';
 
 /**
  * Abstract base class for message communication between channels.

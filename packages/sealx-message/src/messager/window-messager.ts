@@ -1,6 +1,5 @@
 import { isNativeFullscreen, isViewportFullscreenBySize } from "sealx-core";
 import { type SealxRequest } from "../contracts";
-import { type SealxResponse } from "../contracts/response";
 import { MessageChannel } from "../enums";
 import MessagerBase from "./messager";
 

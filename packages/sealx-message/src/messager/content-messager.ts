@@ -3,7 +3,6 @@ import MessagerBase from "./messager";
 // import browser from "webextension-polyfill";
 import { type SealxRequest } from "../contracts";
 import { MessageChannel } from "../enums";
-import { type SealxResponse } from "../contracts/response";
 
 const ignoreMissingReceiver = (error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);

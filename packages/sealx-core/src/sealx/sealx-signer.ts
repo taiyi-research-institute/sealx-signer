@@ -1,4 +1,3 @@
-import { now } from "lodash";
 import { localStorageWrapper } from "../storage";
 import { type StorageLike } from "../storage/storage";
 import type { SealxSession, SealxAccount } from "./sealx-interface";

@@ -1,5 +1,4 @@
 import { createPortal } from 'react-dom';
-import type React from 'react';
 import Button from '../button';
 
 export interface ConfirmDialogProps {
