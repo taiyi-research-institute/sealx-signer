@@ -46,7 +46,7 @@
         "test": "echo \"No tests specified\""
     },
     "devDependencies": {
-        "@rollup/plugin-commonjs": "^28.0.6",
+        "@rollup/plugin-commonjs": "^29.1.2",
         "@rollup/plugin-node-resolve": "^16.0.1",
         "@rollup/plugin-typescript": "^12.1.4",
         "@types/chrome": "^0.3.10",
