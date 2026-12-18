@@ -1,21 +1,27 @@
 #!/usr/bin/env node
-// One-command package release (tag-triggered, npm-token only).
+// Tag-triggered package release with EXPLICIT package selection.
 //
-// Flow:
-//   1. `changeset version` — applies the pending changesets, bumping each affected
-//      package's version and deleting the consumed .changeset/*.md files.
-//   2. `pnpm install --lockfile-only` — keep pnpm-lock.yaml in sync with the bumps.
-//   3. Bump the umbrella (root package.json) version so the `packages-v*` tag is unique.
-//   4. Commit the bump, create the tag, push with --follow-tags. Pushing the tag
-//      triggers .github/workflows/release-packages.yml, which builds the workspace and
-//      runs `pnpm publish -r` (which skips every package whose version is already on
-//      the registry — so only the just-bumped packages publish).
+// One command bumps the package(s) you name and releases them:
 //
-// Publishing is tag-triggered on purpose: it never creates a pull request, so the org's
-// "Actions may not create PRs" policy is irrelevant and only the npm token is needed.
+//   pnpm run release:packages -- sealx-sdk                 # patch-bump sealx-sdk -> commit -> tag -> push
+//   pnpm run release:packages -- sealx-sdk minor           # minor bump instead of patch
+//   pnpm run release:packages -- sealx-core sealx-sdk      # two packages in one release
+//   pnpm run release:packages -- all                       # every package (patch)
+//   pnpm run release:packages -- all minor                  # every package (minor)
+//   pnpm run release:packages -- sealx-sdk --bump=major     # explicit flag form
+//   pnpm run release:packages -- all --dry-run             # preview versions only; no writes/push
 //
-// Usage:
-//   pnpm run release:packages
+// Only the named packages' versions are bumped (in packages/<name>/package.json).
+// Pushing the `packages-v<umbrella>` tag triggers .github/workflows/release-packages.yml,
+// which runs `pnpm publish -r` — that publishes ONLY the packages whose version is not yet
+// on the registry, i.e. exactly the ones bumped here. No PR, no PAT, npm token only.
+//
+// The umbrella version in the root package.json is a monotonic counter that makes each
+// `packages-v*` tag unique; it is never published.
+//
+// Dependency ranges: internal deps use pnpm's `workspace:^`, so a dependent's published
+// manifest gets `^<current version>` of its dep rewritten at pack time — no manual range
+// edits are needed when core/message bump.
 import { execSync } from 'node:child_process';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -23,7 +29,10 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ROOT_PKG = path.join(ROOT, 'package.json');
+const PKGS_DIR = path.join(ROOT, 'packages');
+const CHANGESET_DIR = path.join(ROOT, '.changeset');
 const WORKSPACE_PKGS = ['sealx-core', 'sealx-message', 'sealx-sdk'];
+const BUMP_KINDS = ['patch', 'minor', 'major'];
 
 const run = (cmd, opts = {}) =>
   execSync(cmd, { cwd: ROOT, stdio: opts.capture ? 'pipe' : 'inherit', encoding: 'utf8', ...opts });
@@ -34,57 +43,122 @@ function die(msg) {
   process.exit(1);
 }
 
+const USAGE = `Usage: pnpm run release:packages -- <pkg...|all> [patch|minor|major] [--dry-run]
+
+  <pkg...>   one or more of: ${WORKSPACE_PKGS.join(', ')}  (or "all")
+  [kind]     patch (default) | minor | major`;
+
+function bump(version, kind) {
+  const [maj, min, pat] = version.split('.').map(Number);
+  if (kind === 'major') return `${maj + 1}.0.0`;
+  if (kind === 'minor') return `${maj}.${min + 1}.0`;
+  return `${maj}.${min}.${pat + 1}`;
+}
+
+// Read the package names a changeset file targets (its frontmatter keys).
+function changesetTargets(content) {
+  const fm = content.match(/^---\s*\n([\s\S]*?)\n---/);
+  if (!fm) return [];
+  const names = [];
+  for (const line of fm[1].split('\n')) {
+    const m = line.match(/^['"]?([^'":]+)['"]?\s*:/);
+    if (m) names.push(m[1].trim());
+  }
+  return names;
+}
+
 function main() {
-  // Must run inside the repo, on main, clean + current with the remote (so the tag
-  // points at the intended commit).
-  try { out('git rev-parse --show-toplevel'); } catch { die('not inside a git repository.'); }
-  const dirty = out('git status --porcelain');
-  if (dirty) die(`working tree is not clean — commit or stash first:\n${dirty}`);
-  const branch = out('git rev-parse --abbrev-ref HEAD');
-  if (branch !== 'main') die(`must release from 'main' (currently '${branch}').`);
-  out('git fetch origin main');
-  const behind = out('git rev-list --count HEAD..origin/main');
-  if (behind !== '0') die(`local main is ${behind} commit(s) behind origin/main — pull first.`);
+  const args = process.argv.slice(2);
+  const dryRun = args.includes('--dry-run');
+  const bumpFlag = args.find((a) => a.startsWith('--bump='));
+  const kind =
+    (bumpFlag && bumpFlag.split('=')[1]) ||
+    BUMP_KINDS.find((k) => args.includes(k)) ||
+    'patch';
 
-  // 1. Apply pending changesets (bumps the affected package versions + deletes the
-  //    consumed changeset files).
-  console.log('\n→ changeset version');
-  run('pnpm exec changeset version');
+  if (!BUMP_KINDS.includes(kind)) die(`unknown bump kind: '${kind}'.\n\n${USAGE}`);
 
-  // Abort early if nothing was actually bumped (no pending changesets) — otherwise we'd
-  // tag + trigger CI for a release that publishes nothing.
-  const changedPkgJson = out('git status --porcelain -- packages');
-  if (!changedPkgJson) die('no package versions changed — nothing to release (add a changeset first).');
+  // Positional targets: drop flags and the kind token.
+  let names = args.filter((a) => !a.startsWith('--') && !BUMP_KINDS.includes(a));
+  if (names.length === 0) die(`no package specified.\n\n${USAGE}`);
+  if (names.includes('all')) names = [...WORKSPACE_PKGS];
 
-  const versions = WORKSPACE_PKGS.map(
-    (d) => `${d}@${JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', d, 'package.json'), 'utf8')).version}`,
-  );
-  console.log(`  ${versions.join('  ')}`);
+  const targets = [...new Set(names)];
+  for (const n of targets) {
+    if (!WORKSPACE_PKGS.includes(n)) die(`unknown package '${n}'. Known: ${WORKSPACE_PKGS.join(', ')} (or "all").`);
+  }
 
-  // 2. Keep the lockfile in sync with the bumped versions.
-  console.log('\n→ pnpm install --lockfile-only');
-  run('pnpm install --lockfile-only');
+  // Repo preconditions (skipped for --dry-run so it can run anywhere).
+  if (!dryRun) {
+    try { out('git rev-parse --show-toplevel'); } catch { die('not inside a git repository.'); }
+    const dirty = out('git status --porcelain');
+    if (dirty) die(`working tree is not clean — commit or stash first:\n${dirty}`);
+    const branch = out('git rev-parse --abbrev-ref HEAD');
+    if (branch !== 'main') die(`must release from 'main' (currently '${branch}').`);
+    out('git fetch origin main');
+    const behind = out('git rev-list --count HEAD..origin/main');
+    if (behind !== '0') die(`local main is ${behind} commit(s) behind origin/main — pull first.`);
+  }
 
-  // 3. Bump the umbrella version (monotonic patch counter) for a unique tag.
+  // Compute the bumps.
+  const plan = targets.map((name) => {
+    const file = path.join(PKGS_DIR, name, 'package.json');
+    const pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return { name, file, pkg, from: pkg.version, to: bump(pkg.version, kind) };
+  });
+
+  console.log(`\n→ bump (${kind}):`);
+  for (const p of plan) console.log(`    ${p.name}  ${p.from} → ${p.to}`);
+
+  // Consume changesets fully covered by this release, so they can't double-bump later.
+  const released = new Set(targets);
+  const consumed = [];
+  if (fs.existsSync(CHANGESET_DIR)) {
+    for (const f of fs.readdirSync(CHANGESET_DIR)) {
+      if (!f.endsWith('.md') || f.toLowerCase() === 'readme.md') continue;
+      const full = path.join(CHANGESET_DIR, f);
+      const t = changesetTargets(fs.readFileSync(full, 'utf8'));
+      if (t.length > 0 && t.every((x) => released.has(x))) consumed.push(full);
+    }
+  }
+  if (consumed.length) {
+    console.log(`\n→ consume ${consumed.length} changeset(s) covered by this release:`);
+    for (const f of consumed) console.log(`    ${path.relative(ROOT, f)}`);
+  }
+
+  // Umbrella version (unique tag only).
   const rootPkg = JSON.parse(fs.readFileSync(ROOT_PKG, 'utf8'));
-  const [maj, min, pat] = rootPkg.version.split('.').map(Number);
-  const umbrella = `${maj}.${min}.${pat + 1}`;
-  rootPkg.version = umbrella;
-  fs.writeFileSync(ROOT_PKG, `${JSON.stringify(rootPkg, null, 4)}\n`);
+  const umbrella = bump(rootPkg.version, 'patch');
   const tag = `packages-v${umbrella}`;
 
+  if (dryRun) {
+    console.log(`\n(dry-run) tag would be ${tag}; no files written, nothing pushed.`);
+    return;
+  }
+
+  // Guard against an existing tag / version already on npm-ish (best-effort: tag only).
   try { out(`git rev-parse --verify --quiet refs/tags/${tag}`); die(`tag ${tag} already exists.`); } catch { /* ok */ }
 
-  // 4. Commit + tag + push.
+  // Write the new versions.
+  for (const p of plan) {
+    p.pkg.version = p.to;
+    fs.writeFileSync(p.file, `${JSON.stringify(p.pkg, null, 4)}\n`);
+  }
+  rootPkg.version = umbrella;
+  fs.writeFileSync(ROOT_PKG, `${JSON.stringify(rootPkg, null, 4)}\n`);
+  for (const f of consumed) fs.rmSync(f);
+
+  // Commit + tag + push.
   console.log(`\n→ release ${tag}`);
+  const summary = plan.map((p) => `${p.name}@${p.to}`).join(', ');
   run('git add -A');
-  run(`git commit -m "release(packages): v${umbrella}"`);
-  run(`git tag -a ${tag} -m "Release packages v${umbrella}"`);
+  run(`git commit -m "release(packages): ${summary}"`);
+  run(`git tag -a ${tag} -m "Release ${summary}"`);
   console.log(`\nPushing main + tag ${tag} to origin…`);
   run('git push --follow-tags origin main');
 
-  console.log(`\n✔ Released ${tag}: ${versions.join(', ')}.`);
-  console.log('  CI (.github/workflows/release-packages.yml) now publishes the bumped packages to npm.');
+  console.log(`\n✔ Released ${summary} (tag ${tag}).`);
+  console.log('  CI (.github/workflows/release-packages.yml) now publishes the bumped package(s) to npm.');
   console.log('  Watch it: gh run list --workflow release-packages.yml --limit 3');
 }
 

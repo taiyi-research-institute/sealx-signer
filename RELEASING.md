@@ -10,40 +10,47 @@ Internal deps use the pnpm **`workspace:^`** protocol, so local builds always us
 local code, and `pnpm publish` rewrites `workspace:^` to the real `^x.y.z` at pack
 time. Versions + internal ranges are managed by [Changesets](https://github.com/changesets/changesets).
 
-## Normal flow (tag-triggered)
+## Normal flow (tag-triggered, one command)
 
-1. **Record a change.** In the PR that makes a change affecting a package:
-   ```bash
-   pnpm changeset
-   ```
-   Pick the package(s) and bump (patch/minor/major); write a summary. Commit the
-   generated `.changeset/*.md` with the PR.
-2. **After that PR is merged**, run the release helper locally (on `main`):
-   ```bash
-   pnpm run release:packages
-   ```
-   It applies the pending changesets (`changeset version` → bumps versions + updates
-   internal ranges), syncs the lockfile, bumps the umbrella version, commits, and pushes
-   the `packages-v<version>` tag.
-3. **CI takes it from there.** Pushing the tag triggers
-   `.github/workflows/release-packages.yml`, which builds the workspace and runs
-   `pnpm publish -r` — publishing only the packages whose version is **not yet on the
-   registry** (in dependency order: core → message → sdk) and creating `pkg@version` git tags.
+**The release command takes the package name(s) you want to bump-and-release**, plus an
+optional bump level (default `patch`):
+
+```bash
+pnpm run release:packages -- sealx-sdk            # patch-bump sealx-sdk → commit → tag → push
+pnpm run release:packages -- sealx-sdk minor      # minor bump instead
+pnpm run release:packages -- sealx-core sealx-sdk # two packages in one release
+pnpm run release:packages -- all                  # every package (patch)
+pnpm run release:packages -- all minor            # every package (minor)
+pnpm run release:packages -- sealx-sdk --dry-run  # preview versions only; writes nothing
+```
+
+It is the whole release: it bumps the named packages' versions, consumes any changesets that
+target **only** those packages, bumps the umbrella (tag) version, commits, tags
+`packages-v<version>`, and pushes `--follow-tags`. Pushing the tag triggers
+`.github/workflows/release-packages.yml`, which builds the workspace and runs
+`pnpm publish -r` — publishing only the packages whose version is **not yet on the registry**
+(in dependency order: core → message → sdk), i.e. exactly the ones you named.
+
+**Recommended discipline:** still record a changeset (`pnpm changeset`) with the PR that makes
+a package change — the release command consumes matching changesets so they don't double-bump,
+and the changeset text is the changelog record. But the command above works with or without
+pending changesets: it bumps whichever packages you name.
 
 Publishing is **tag-triggered on purpose**: it never opens a pull request, so the org's
 "GitHub Actions may not create PRs" policy is irrelevant and **only the npm token is needed**
 (no PAT). `release-extension.yml` uses the same tag-triggered pattern.
 
-No manual version editing or dependency-range edits are needed — they are derived from the
-changesets.
+Internal dependency ranges need no manual edits: deps use pnpm's `workspace:^`, so a dependent
+gets its dep's current version rewritten to `^x.y.z` at pack time.
 
 ## Manual / local
 
 ```bash
-pnpm changeset              # record a changeset
-pnpm exec changeset version # apply bumps + update versions locally (no publish)
+pnpm changeset              # (optional) record a change summary for the changelog
+pnpm run release:packages -- <pkg...|all> [patch|minor|major] [--dry-run]
+
+pnpm exec changeset version # apply pending changesets locally (no publish) — the old path
 pnpm -r build               # build all packages from local sources
-pnpm run release:packages   # changeset version + commit + tag + push (triggers CI)
 
 # or publish straight from a local machine with the npm token in the env
 # (no --provenance: that needs GitHub OIDC, which only exists in CI):
