@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SealX — Sign What You See, Safely</title>
+  <meta name="description"
+    content="SealX is a secure review &amp; signing plugin for crypto custody. Review structured EIP-712 signatures — command, amount, receiver and deadline — before you approve." />
+  <meta name="theme-color" content="#10b981" />
+  <link rel="icon" href="./assets/sealx-logo-icon-48.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- ================================================================= header -->
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand-lockup" href="#top">
+        <img class="brand-mark" src="./assets/sealx-icon.svg" alt="SealX" />
+        <img class="brand-word" src="./assets/sealx-wordmark.svg" alt="SealX" />
+      </a>
+
+      <nav class="header-nav">
+        <a href="#features" data-i18n="nav.features">Features</a>
+        <a href="#how" data-i18n="nav.how">How it works</a>
+        <a href="#developers" data-i18n="nav.developers">Developers</a>
+        <a href="#get" data-i18n="nav.get">Install</a>
+      </nav>
+
+      <div class="lang-toggle" role="group" aria-label="Language">
+        <button type="button" data-lang="en" class="active">EN</button>
+        <button type="button" data-lang="zh">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- =================================================================== hero -->
+  <section class="hero" id="top">
+    <div class="container hero-grid">
+      <div>
+        <div class="hero-lockup">
+          <img class="brand-mark" src="./assets/sealx-icon.svg" alt="SealX" />
+          <img class="brand-word" src="./assets/sealx-wordmark.svg" alt="SealX" />
+        </div>
+
+        <div class="hero-meta">
+          <span class="dot"></span>
+          <span data-i18n="hero.meta">Secure crypto signing</span>
+        </div>
+
+        <h1>
+          <span data-i18n="hero.h1a">Sign What You See,</span><br />
+          <span class="gr" data-i18n="hero.h1b">Safely.</span>
+        </h1>
+
+        <p class="hero-lead" data-i18n="hero.lead">
+          SealX turns every transaction into a clear, structured review — command, amount, receiver
+          and deadline in plain sight before you approve.
+        </p>
+
+        <div class="hero-pills">
+          <span class="pill"><span class="chk"></span><span data-i18n="hero.p1">Human-readable review</span></span>
+          <span class="pill"><span class="chk"></span><span data-i18n="hero.p2">Local-first keys</span></span>
+          <span class="pill"><span class="chk"></span><span data-i18n="hero.p3">PIN + auto-lock</span></span>
+        </div>
+
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="https://chromewebstore.google.com/detail/sealx-secure-review-sign/hmbomiamklobhahajggcniphlaipnnib" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span data-i18n="hero.ctaPrimary">Add to Chrome</span>
+          </a>
+          <a class="btn btn-ghost" href="#developers">
+            <span data-i18n="hero.ctaSecondary">View SDK docs</span>
+          </a>
+        </div>
+
+        <p class="hero-vault" data-i18n="hero.vault">Built on Trust Vault — the stack behind custody platforms like Cregis Custody.</p>
+      </div>
+
+      <!-- real extension sign panel -->
+      <div class="view" aria-hidden="true">
+        <div class="view-bar">
+          <span class="dot"></span>
+          <span class="title">SealX: Secure Review&nbsp;&nbsp;Sign What You See for Crypto Assets</span>
+          <span class="x">✕</span>
+        </div>
+        <div class="view-body">
+          <div class="view-head">
+            <span class="t">transfer for NBU</span>
+            <span class="count">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2" stroke-linecap="round"/></svg>
+              23h:59m:27s
+            </span>
+          </div>
+          <div class="field-row"><div class="k">ACCOUNT_ID</div><div class="v">a1tnna7834mkehv hzj2ye</div></div>
+          <div class="field-row"><div class="k">COMMAND</div><div class="v">transfer</div></div>
+          <div class="field-row"><div class="k">CONTRACT ADDRESS</div><div class="v">0xa2c7341dadb120aa638795dc73f7c74ebd35d868</div></div>
+          <div class="field-row"><div class="k">NETWORK</div><div class="v">ethereum-sepolia</div></div>
+          <div class="field-row"><div class="k">TX LIST · #1</div><div class="v accent">100.0000000000000000</div>
+            <div class="k" style="margin-top:9px;">RECEIVER</div><div class="v">0x8e0afc748db1f3efc4156600f04f593234e10541</div></div>
+          <div class="field-row"><div class="k">VALIDUNTILTIME</div><div class="v">2026-12-22 17:20:39 UTC+8</div></div>
+          <div class="view-actions">
+            <div class="reject">Reject</div>
+            <div class="approve">Sign to Approve</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =============================================================== features -->
+  <section class="section" id="features">
+    <div class="container">
+      <div class="section-head">
+        <span class="eyebrow" data-i18n="features.eyebrow">Why SealX</span>
+        <h2 data-i18n="features.title">Review first, then approve</h2>
+        <p data-i18n="features.sub">
+          SealX sits between your wallet and any DApp, giving you a readable, verifiable view of every
+          signing request before your key touches it.
+        </p>
+      </div>
+
+      <div class="feature-grid">
+        <article class="feature-card">
+          <div class="feature-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="2.5"/><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+          <h3 data-i18n="feat1.title">Sign What You See</h3>
+          <p data-i18n="feat1.body">Every EIP-712 field is rendered in plain sight — command, amount, receiver, deadline. What the DApp shows is exactly what you review.</p>
+        </article>
+
+        <article class="feature-card">
+          <div class="feature-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h10" stroke-linecap="round"/></svg>
+          </div>
+          <h3 data-i18n="feat2.title">Structured signatures</h3>
+          <p data-i18n="feat2.body">Requests are decoded from EIP-712 typed data into labeled, structured fields, so a signature means exactly what it says — and nothing more.</p>
+        </article>
+
+        <article class="feature-card">
+          <div class="feature-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 2.5 15 0 18M12 3c-2.5 2.5-2.5 15 0 18" stroke-linecap="round"/></svg>
+          </div>
+          <h3 data-i18n="feat3.title">Multi-lingo support</h3>
+          <p data-i18n="feat3.body">Review and sign asset operations in your own language, across the custody platforms you already use.</p>
+        </article>
+
+        <article class="feature-card">
+          <div class="feature-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 11V8a5 5 0 0110 0v3M5 11h14v10H5z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+          <h3 data-i18n="feat4.title">PIN + auto-lock</h3>
+          <p data-i18n="feat4.body">Every launch and key operation is gated by your PIN, with attempt limits — and a validity deadline that locks the request when time runs out.</p>
+        </article>
+
+        <article class="feature-card">
+          <div class="feature-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3" stroke-linecap="round"/></svg>
+          </div>
+          <h3 data-i18n="feat5.title">Local-first keys</h3>
+          <p data-i18n="feat5.body">Your key is derived and sealed on your device. No backend ever sees it — approval happens entirely on your machine.</p>
+        </article>
+
+        <article class="feature-card">
+          <div class="feature-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l18-8-8 18-2-8-8-2z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+          <h3 data-i18n="feat6.title">Encrypted backup</h3>
+          <p data-i18n="feat6.body">Export an encrypted backup of your signer and restore it on another device, so a lost profile never means lost access.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ how it works -->
+  <section class="section tint" id="how">
+    <div class="container">
+      <div class="section-head">
+        <span class="eyebrow" data-i18n="how.eyebrow">How it works</span>
+        <h2 data-i18n="how.title">Three steps to a safe signature</h2>
+      </div>
+
+      <div class="steps">
+        <div class="step">
+          <span class="num">01</span>
+          <h3 data-i18n="step1.title">Install &amp; set a PIN</h3>
+          <p data-i18n="step1.body">Add the extension, create a signing profile, and choose a PIN. Your key is generated locally and sealed to this device.</p>
+        </div>
+        <div class="step">
+          <span class="num">02</span>
+          <h3 data-i18n="step2.title">A DApp sends a request</h3>
+          <p data-i18n="step2.body">When a DApp asks you to sign, SealX opens its panel and decodes the EIP-712 typed data into labeled, readable fields.</p>
+        </div>
+        <div class="step">
+          <span class="num">03</span>
+          <h3 data-i18n="step3.title">Review, then approve</h3>
+          <p data-i18n="step3.body">Read the fields, compare them against what the DApp showed, and approve with your PIN — or reject if anything looks off.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================= developers -->
+  <section class="section" id="developers">
+    <div class="container sdk-grid">
+      <div class="sdk-copy">
+        <span class="eyebrow" data-i18n="dev.eyebrow">For developers</span>
+        <h2 data-i18n="dev.title">Integrate SealX in a few lines</h2>
+        <p data-i18n="dev.body">
+          The sealx-sdk handles detection, session setup, and signing for you. Published on npm as
+          sealx-sdk, with typed core and message packages.
+        </p>
+        <a class="btn btn-ghost" href="#get" data-i18n="dev.cta">Read the quickstart</a>
+      </div>
+
+      <div class="code">
+        <div class="code-bar">
+          <span class="name">sign-with-sealx.ts</span>
+          <button class="code-copy" type="button" data-i18n="dev.copy" data-copy="sdk">Copy</button>
+        </div>
+        <pre id="sdk-code"><code><span class="tok-kw">import</span> { isSealxActive, initSealx } <span class="tok-kw">from</span> <span class="tok-str">'sealx-sdk'</span>;
+
+<span class="tok-cm">// 1. Is the extension present?</span>
+<span class="tok-kw">if</span> (<span class="tok-kw">await</span> <span class="tok-fn">isSealxActive</span>()) {
+  <span class="tok-cm">// 2. Start a PIN-scoped session for this user.</span>
+  <span class="tok-kw">await</span> <span class="tok-fn">initSealx</span>(<span class="tok-str">'user-123'</span>);
+
+  <span class="tok-cm">// 3. The DApp requests a signature as usual.</span>
+  <span class="tok-cm">//    SealX renders the EIP-712 fields for review.</span>
+  <span class="tok-kw">await</span> <span class="tok-fn">requestSignature</span>(typedData);
+}</code></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================================================================== get -->
+  <section class="section tint" id="get">
+    <div class="container">
+      <div class="cta-card">
+        <div>
+          <h2 data-i18n="cta.title">Sign what you see, safely.</h2>
+          <p data-i18n="cta.body">Install SealX for Chrome today, or drop the SDK into your DApp to give your users the same readable review.</p>
+        </div>
+        <div class="cta-actions">
+          <a class="btn btn-primary" href="https://chromewebstore.google.com/detail/sealx-secure-review-sign/hmbomiamklobhahajggcniphlaipnnib" target="_blank" rel="noopener" data-i18n="cta.install">Add to Chrome</a>
+          <a class="btn btn-ghost" href="#developers" data-i18n="cta.docs">npm install sealx-sdk</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================= footer -->
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img class="brand-mark" src="./assets/sealx-icon.svg" alt="SealX" />
+        <div>
+          <img class="brand-word" src="./assets/sealx-wordmark.svg" alt="SealX" />
+          <div class="footer-copy" data-i18n="footer.tagline">What you see is what you sign.</div>
+        </div>
+      </div>
+      <div class="footer-links">
+        <a href="#features" data-i18n="nav.features">Features</a>
+        <a href="#developers" data-i18n="nav.developers">Developers</a>
+        <a href="https://chromewebstore.google.com/detail/sealx-secure-review-sign/hmbomiamklobhahajggcniphlaipnnib" target="_blank" rel="noopener" data-i18n="footer.store">Chrome Web Store</a>
+        <a href="https://github.com/taiyi-research-institute/sealx-signer" data-i18n="footer.github">GitHub</a>
+        <a href="https://www.npmjs.com/package/sealx-sdk" data-i18n="footer.npm">npm</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="./i18n.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
