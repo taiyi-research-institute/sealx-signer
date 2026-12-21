@@ -53,7 +53,7 @@
         "@types/crypto-js": "^4.2.2",
         "@types/lodash": "^4.17.20",
         "@types/webextension-polyfill": "^0.12.6",
-        "rollup": "^4.45.1",
+        "rollup": "^5.0.2",
         "rollup-plugin-dts": "^6.2.1",
         "typescript": "^5.0.0"
     },
