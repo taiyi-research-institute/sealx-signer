@@ -420,7 +420,7 @@ export const initializeSealx = async (pin: string, privateKey: string = ''): Pro
         return storeRecord;
     } catch (error) {
         console.error('Failed to initialize SealX:', error);
-        throw new Error('Initialization failed');
+        throw new Error('Initialization failed', { cause: error });
     } finally {
         db.close()
     }
@@ -508,11 +508,11 @@ export const getPrivateKey = async (pin: string, legacyMaterial?: string): Promi
     } catch (walletError) {
         // Data corruption is NOT a PIN failure — don't count against rate limiting
         if (walletError instanceof DataCorruptedError) {
-            throw new Error(`Data corrupted: ${walletError.message}`);
+            throw new Error(`Data corrupted: ${walletError.message}`, { cause: walletError });
         }
         await recordPinFailure()
         console.log('------- wallet error ------', walletError)
-        throw new Error(`Invalid private key: ${walletError instanceof Error ? walletError.message : 'Unknown error'}`);
+        throw new Error(`Invalid private key: ${walletError instanceof Error ? walletError.message : 'Unknown error'}`, { cause: walletError });
     }
 
 }

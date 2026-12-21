@@ -181,7 +181,7 @@ export const decodeEncryptedPrivateKey = async (record: PrivateKeyStoreRecord, p
     try {
         keyData = JSON.parse(decrypted);
     } catch (parseError) {
-        throw new Error(`Failed to parse decrypted data: ${parseError instanceof Error ? parseError.message : 'Unknown error'}`);
+        throw new Error(`Failed to parse decrypted data: ${parseError instanceof Error ? parseError.message : 'Unknown error'}`, { cause: parseError });
     }
 
     // Validate the intermediate record structure

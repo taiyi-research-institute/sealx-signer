@@ -153,3 +153,6 @@ packages/*/.rollup.cache/
 *.tmp
 *.temp
 .gstack/
+
+# WorkBuddy agent tooling state
+.workbuddy/

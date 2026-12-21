@@ -19,11 +19,5 @@ import { ethers } from "ethers"
  * const wallet = createWallet()
  */
 export const createWallet = (privateKey: string = '') => {
-    let wallet = null
-    if (privateKey) {
-        wallet = new ethers.Wallet(privateKey)
-    } else {
-        wallet = ethers.Wallet.createRandom()
-    }
-    return wallet
+    return privateKey ? new ethers.Wallet(privateKey) : ethers.Wallet.createRandom()
 }
