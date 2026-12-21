@@ -14,6 +14,16 @@ updates:
     groups:
       minor-and-patch:
         update-types: ["minor", "patch"]
+    ignore:
+      # TypeScript 7 is the Go-native compiler: it ships a NEW API
+      # (typescript/async, typescript/ast). The classic TS JS API that
+      # typescript-eslint needs is gone, so typescript-eslint hard-throws on
+      # TS 7. Depends on typescript-eslint shipping TS 7 support
+      # (issues #10940 / PR #12803). TS 6.x (the supported ceiling, peer
+      # <6.1.0) still updates. Remove this ignore once typescript-eslint
+      # supports TS 7.
+      - dependency-name: "typescript"
+        versions: [">=7"]
 
   # Published packages (sealx-core / sealx-message / sealx-sdk).
   - package-ecosystem: "npm"
