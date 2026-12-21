@@ -54,6 +54,6 @@
         "@rollup/plugin-typescript": "^12.1.4",
         "rollup": "^4.45.1",
         "rollup-plugin-dts": "^6.2.1",
-        "typescript": "^5.8.3"
+        "typescript": "^7.1.2"
     }
 }
