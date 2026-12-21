@@ -17,7 +17,11 @@ permissions:
   security-events: write   # required to upload SARIF to code scanning
 
 concurrency:
-  group: security-${{ github.ref }}
+  # Include the event so the weekly `schedule` run (which also has ref
+  # refs/heads/main) can't cancel an in-flight `push` run, and vice versa — a
+  # push to an open PR branch would otherwise cancel the main push's checks.
+  # Within one event+ref, cancel-in-progress still supersedes stale runs.
+  group: security-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
