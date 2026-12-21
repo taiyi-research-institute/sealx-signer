@@ -26,8 +26,9 @@ updates:
         versions: [">=7"]
 
   # Published packages (sealx-core / sealx-message / sealx-sdk).
-  # Each ignores typescript >=7 for the same reason as /extension above
-  # (typescript-eslint can't run on TS 7 until it ships TS 7 support).
+  # Each ignores typescript >=6: these packages build their dist/.d.ts with their
+  # local tsc, so a TS bump changes the shipped build tooling. Kept on the proven
+  # 5.x toolchain. (The extension is on TS 6 independently, under a >=7 ignore.)
   - package-ecosystem: "npm"
     directory: "/packages/sealx-core"
     schedule:
@@ -36,7 +37,7 @@ updates:
     labels: ["dependencies"]
     ignore:
       - dependency-name: "typescript"
-        versions: [">=7"]
+        versions: [">=6"]
 
   - package-ecosystem: "npm"
     directory: "/packages/sealx-message"
@@ -46,7 +47,7 @@ updates:
     labels: ["dependencies"]
     ignore:
       - dependency-name: "typescript"
-        versions: [">=7"]
+        versions: [">=6"]
 
   - package-ecosystem: "npm"
     directory: "/packages/sealx-sdk"
@@ -56,7 +57,7 @@ updates:
     labels: ["dependencies"]
     ignore:
       - dependency-name: "typescript"
-        versions: [">=7"]
+        versions: [">=6"]
 
   # GitHub Actions used by CI workflows.
   - package-ecosystem: "github-actions"
