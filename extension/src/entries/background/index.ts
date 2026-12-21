@@ -381,7 +381,7 @@ chrome.runtime.onMessage.addListener((message: Record<string, unknown>, _sender)
                     elapsed: openSucceededAt - openRequestedAt,
                     openSucceededAt,
                 })
-                PanelManager.notifyPanelOpened('')
+                PanelManager.notifyPanelOpened()
             }).catch((err: Error) => {
                 console.warn('open-side-panel: openPanelWithSource failed', err.message)
                 chrome.storage.session.remove(['panelTriggerSource', 'panelTriggerSourceAt']).catch(() => {})
@@ -890,7 +890,7 @@ let cachedAddress: string = ''
  * Must be called BEFORE clearAllSession() wipes the sessionMap (the ids live there).
  * Fire-and-forget: callers are sync teardown paths.
  */
-const revokeAllSessionSecrets = () => {
+function revokeAllSessionSecrets() {
     const state = sessionStore.getState()
     const ids = new Set<string>()
     for (const s of Object.values(state.sessionMap ?? {})) {

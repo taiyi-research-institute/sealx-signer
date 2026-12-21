@@ -378,7 +378,7 @@ export const TaskHome = () => {
             setSigning(false)
             setSignTimeout(false)
             setSignProgress(0)
-            clearTaskAndCloseIfDoneRef.current(taskId)
+            clearTaskAndCloseIfDoneRef.current?.(taskId)
         }, SIGN_OVERLAY_DISMISS_MS)
     }, [list])
     return <>

@@ -46,7 +46,6 @@ export default class PanelManager {
 
     // 面板状态
     private static isPanelOpen: boolean = false
-    private static currentRoute: string = ''
 
     // 心跳机制
     private static lastHeartbeatAt: number = 0
@@ -70,9 +69,8 @@ export default class PanelManager {
      * 通知面板已通过手势通道打开
      * 由 open-side-panel handler 在 sidePanel.open 成功后调用
      */
-    static notifyPanelOpened(route: string) {
+    static notifyPanelOpened() {
         this.isPanelOpen = true
-        this.currentRoute = route
         this.lastHeartbeatAt = Date.now()
         this.clearBadge()
         this.resolveReadyWaiters(true)
@@ -118,11 +116,8 @@ export default class PanelManager {
         // 长链接监听：side panel 端口断开即视为面板关闭
         ChannelManager.accept('sealx-panel', (channel) => {
             this.panelChannel = channel
-            channel.on('ready', (payload: unknown) => {
-                const route = typeof (payload as Record<string, unknown>)?.route === 'string'
-                    ? (payload as Record<string, unknown>).route as string
-                    : '';
-                this.notifyPanelOpened(route);
+            channel.on('ready', () => {
+                this.notifyPanelOpened();
             });
             channel.onDisconnect(() => {
                 if (this.panelChannel === channel) this.panelChannel = null
@@ -306,7 +301,6 @@ export default class PanelManager {
                 type: 'panel-navigate',
                 route,
             })
-            this.currentRoute = route
             return true
         } catch (err) {
             // sendMessage 失败通常意味着侧边栏页面已关闭或未加载
@@ -357,7 +351,6 @@ export default class PanelManager {
             // 如果面板已打开且存活，直接导航
             if (this.isPanelOpen && Date.now() - this.lastHeartbeatAt < 15_000) {
                 await this.navigateToRoute(next.route)
-                this.currentRoute = next.route
             } else {
                 // 面板未打开或心跳超时：设置路径 + 尝试导航 + badge fallback
                 const fullPath = next.route ? `${this.panelPath}#${next.route}` : this.panelPath
@@ -454,7 +447,6 @@ export default class PanelManager {
                 await chrome.sidePanel.setOptions({ path: this.panelPath, enabled: true })
             }
             this.isPanelOpen = false
-            this.currentRoute = ''
         } catch (err) {
             console.warn('PanelManager: forceHide failed', err)
         }

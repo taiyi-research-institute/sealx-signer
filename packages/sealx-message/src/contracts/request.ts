@@ -8,7 +8,7 @@ import { type ReplyFunc } from "./messager"
  * @template T - Type of the payload (defaults to RequestMessage)
  * @template Action - Type of the action (defaults to SealxTopic)
  */
-export interface SealxRequest<M = any, T = SealxTopic, R = never> extends SealxTopicEvent<T> {
+export interface SealxRequest<M = any, T = SealxTopic, _R = never> extends SealxTopicEvent<T> {
     header: SealxHeader
     receiver: MessageChannel
     sender: MessageChannel

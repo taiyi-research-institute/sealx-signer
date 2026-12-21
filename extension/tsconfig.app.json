@@ -19,21 +19,19 @@
         "strict": true,
         "noUnusedLocals": true,
         "noUnusedParameters": true,
-        "erasableSyntaxOnly": true,
         "noFallthroughCasesInSwitch": true,
         "noUncheckedSideEffectImports": true,
         "types": ["@tailwindcss/vite"],
 
-        /* Paths */
-        "baseUrl": ".",
+        /* Paths — relative, no baseUrl (baseUrl is deprecated in TS 6 and removed in TS 7) */
         "paths": {
             "sealx-message": ["../packages/sealx-message/src"],
             "sealx-core": ["../packages/sealx-core/src"],
             "sealx-sdk": ["../packages/sealx-sdk/src"],
-            "@src/*": ["src/*"],
-            "@hooks/*": ["src/hooks/*"],
-            "@entries/*": ["src/entries/*"],
-            "@assets/*": ["src/assets/*"]
+            "@src/*": ["./src/*"],
+            "@hooks/*": ["./src/hooks/*"],
+            "@entries/*": ["./src/entries/*"],
+            "@assets/*": ["./src/assets/*"]
         }
     },
     "include": ["src"]

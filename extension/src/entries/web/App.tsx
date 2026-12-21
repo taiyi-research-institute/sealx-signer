@@ -100,7 +100,8 @@ function App() {
                         name: 'Ether Mail',
                         version: '1',
                         chainId: 1,
-                        verifyingContract: '0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC'
+                        verifyingContract: '0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC',
+                        salt: '0x'
                     },
                     message: {
                         from: {
@@ -130,7 +131,16 @@ function App() {
                             { name: 'to', type: 'Person' },
                             { name: 'contents', type: 'string' }
                         ]
-                    }
+                    },
+                    layout: {
+                        keysMapStr: JSON.stringify({
+                            from: { name: 'From', value: 'from.name' },
+                            to: { name: 'To', value: 'to.name' },
+                            contents: { name: 'Contents', value: 'contents' }
+                        }),
+                        template: '<div><p>{from.name.label}: {from.name.value}</p><p>{to.name.label}: {to.name.value}</p><p>{contents.label}: {contents.value}</p></div>'
+                    },
+                    validUntilTime: new Date(Date.now() + 5 * 60 * 1000).toISOString()
                 }
             }
 

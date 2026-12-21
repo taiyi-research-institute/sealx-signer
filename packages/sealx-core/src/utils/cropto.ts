@@ -92,9 +92,9 @@ export const decryptPrivateKey = async (pin: string, encodePrivateKey: string, i
     try {
         const key = await deriveKeyFromPin(pin, slat);
         const decrypted = await crypto.subtle.decrypt(
-            { name: "AES-GCM", iv: ivBytes },
+            { name: "AES-GCM", iv: ivBytes as BufferSource },
             key,
-            encrypted
+            encrypted as BufferSource
         );
 
         return new TextDecoder().decode(decrypted);

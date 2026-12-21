@@ -988,7 +988,7 @@ const addHighlight = (element: HTMLElement) => {
  * @param value - Optional value for additional matching
  * @returns true if element was found and highlighted, false otherwise
  */
-const locateElementByKey = (key: string, value?: string): boolean => {
+export const locateElementByKey = (key: string, value?: string): boolean => {
   // Find element with matching data-key attribute
   const element = document.querySelector(`[data-key="${key}"]`) as HTMLElement;
 
@@ -1078,7 +1078,7 @@ const isKeyRegistered = (key: string): boolean => {
  */
 const defaultLocateCallback: LocateElementCallback = (
   key: string,
-  value?: string,
+  _value?: string,
 ): HTMLElement | null => {
   return document.querySelector(`[data-key="${key}"]`) as HTMLElement;
 };

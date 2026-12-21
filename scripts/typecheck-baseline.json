@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-18T08:41:22.740Z",
-  "tscVersion": "5.8.3",
+  "generatedAt": "2026-12-21T14:13:58.538Z",
+  "tscVersion": "6.0.3",
   "tscArgs": [
     "-p",
     "tsconfig.app.json",
@@ -8,17 +8,6 @@
     "--pretty",
     "false"
   ],
-  "totalErrors": 17,
-  "counts": {
-    "extension/src/core/topic/index.ts|TS1294": 1,
-    "extension/src/entries/background/index.ts|TS2454": 1,
-    "extension/src/entries/background/panel-manager.ts|TS6133": 1,
-    "extension/src/entries/popup/components/task/index.tsx|TS2721": 1,
-    "extension/src/entries/popup/components/task/task-render.tsx|TS2339": 6,
-    "extension/src/entries/sandbox/App.tsx|TS2559": 1,
-    "extension/src/entries/web/App.tsx|TS2345": 1,
-    "packages/sealx-message/src/contracts/request.ts|TS6133": 1,
-    "packages/sealx-message/src/enums/index.ts|TS1294": 2,
-    "packages/sealx-sdk/src/index.ts|TS6133": 2
-  }
+  "totalErrors": 0,
+  "counts": {}
 }

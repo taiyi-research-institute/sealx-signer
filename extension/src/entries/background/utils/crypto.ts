@@ -57,7 +57,7 @@ async function decryptAtKdf(secret: string, ciphertext: string, iv: string, salt
     if (ivBytes.length !== 12) throw new DataCorruptedError(`Invalid IV length: expected 12 bytes, got ${ivBytes.length}`);
     try {
         const key = await deriveAesKey(secret, salt, iterations);
-        const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: ivBytes }, key, ct);
+        const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: ivBytes as BufferSource }, key, ct as BufferSource);
         return new TextDecoder().decode(pt);
     } catch (e) {
         throw new PinError(e as string);

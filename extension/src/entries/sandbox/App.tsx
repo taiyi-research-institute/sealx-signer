@@ -7,7 +7,9 @@ import './App.css'
 // opaque origin this must be "*", which is safe for a point-to-point reply to a
 // single known source window.
 const replyToSource = (source: MessageEventSource | null, payload: unknown, origin: string) => {
-    source?.postMessage(payload, origin)
+    // postMessage's second targetOrigin arg is typed as WindowPostMessageOptions on the
+    // MessageEventSource generic; the string overload is correct for a WindowProxy reply.
+    (source as WindowProxy | null)?.postMessage(payload, origin)
 }
 
 window.addEventListener('message', (event) => {

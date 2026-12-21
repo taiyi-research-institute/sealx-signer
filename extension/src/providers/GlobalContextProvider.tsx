@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { GlobalContext } from '@src/context/globalConext';
+import { GlobalContext, type IframeResponse } from '@src/context/globalConext';
 import { checkInitialed } from '@src/core/background';
 import { useInitializedStore } from '@src/core/state';
 import { lockLogin, loginLockExpire } from '@src/entries/popup/state/session';
@@ -32,13 +32,6 @@ interface GlobalConextProviderProps {
 const MAX_TIME = 5; // Maximum allowed login attempts
 const LOCK_TIME = 10; // Lock duration in minutes after max attempts reached
 const IFRAME_MESSAGE_TIMEOUT = 10_000;
-
-interface IframeResponse {
-    type: string;
-    output: string;
-    error?: string;
-    messageId?: string;
-}
 
 interface PendingIframeMessage {
     message: Record<string, unknown>;
