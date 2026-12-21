@@ -33,7 +33,7 @@
         "momentjs": "^2.0.0",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
-        "react-router-dom": "^7.18.7",
+        "react-router-dom": "^7.18.8",
         "sealx-core": "^1.0.14",
         "sealx-message": "^1.0.18",
         "zustand": "^5.1.0"
@@ -56,7 +56,7 @@
         "eslint-plugin-react-refresh": "^0.5.8",
         "globals": "^17.15.0",
         "nodemon": "^3.1.10",
-        "playwright": "^1.66.0",
+        "playwright": "^1.66.1",
         "rollup-plugin-copy": "^3.5.0",
         "typescript": "^6.0.3",
         "typescript-eslint": "^8.76.0",
