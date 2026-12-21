@@ -1,0 +1,51 @@
+name: Deploy Landing Page
+
+# Publish the static landing page (site/) to GitHub Pages.
+#
+# Trigger: any push to main that touches site/ (or this workflow file), or a manual
+# dispatch. The artifact is the site/ directory as-is — the page has no build step, so
+# there is nothing to compile; upload-pages-artifact just packages the folder.
+#
+# One-time setup (repo owner, in Settings → Pages): set Source to "GitHub Actions".
+# Until that is done, the deploy job will fail with a Pages-not-enabled error.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Allow one concurrent deployment; don't cancel an in-progress run so a mid-flight
+# deploy isn't left half-published. A newer push queues behind it instead.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy site/ to Pages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload site/ as Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
