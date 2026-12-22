@@ -13,7 +13,7 @@ import { SealxTopic } from 'sealx-message';
 import type { ReplyFunc } from 'sealx-message';
 import { usePinInputMode } from '../../utils/pinInputMode';
 import { evaluatePin } from '../../utils/pin-policy';
-import { useSessionStore } from '@src/core/state';
+import { useSessionStore, useErrorStore } from '@src/core/state';
 import { resolveRequestIdentity } from '@src/providers/panel-identity';
 import { loginAnimatingRef, loginAnimatingMeta } from '@src/core/state/login-animating';
 import sealxLogoSvg from '@assets/svg/sealx-logo.svg?raw';
@@ -37,6 +37,7 @@ export default function Login() {
   const { setSession, activeTabHost, setActiveTabHost, request, session } = useRequestContext();
   // const {setUserId} = useSession()
   const setUserId = useSessionStore.use.setUserId();
+  const setError = useErrorStore.use.setError();
   const reply = useRef<ReplyFunc>(null);
   const latestTopicRef = useRef<SealxTopic | undefined>(request.topic);
   const { clickToType, clickToTypeKey } = usePinInputMode(request);
@@ -179,7 +180,10 @@ export default function Login() {
             resSessionId: res?.sessionId,
             resExpire: res?.expire,
           });
-          if (res) {
+          // A real session always carries a sessionId. Guard on it so a malformed/empty
+          // reply can never be mistaken for a successful login (defense in depth over the
+          // messager fix that rejects error replies).
+          if (res && res.sessionId) {
             loginDoneRef.current = true;
             // The SW never sees a raw PIN, so the rating can only happen here — the one moment the
             // wallet unlocks with the PIN in hand. Only the verdict (level + reason codes) is sent;
@@ -217,10 +221,12 @@ export default function Login() {
             // alert(request.topic)
           } else {
             console.warn(`[TRACE-CONNECT:LOGIN] login FAILED #${loginCallIndex} — setPassword("")`);
+            setError('Incorrect PIN');
             setPassword('');
           }
         } catch (e) {
           console.warn(`[TRACE-CONNECT:LOGIN] login ERROR #${loginCallIndex}`, e);
+          setError((e instanceof Error && e.message) || (typeof e === 'string' && e) || 'Incorrect PIN');
           setPassword('');
           reply.current?.({ error: e });
           const t = attempt - 1;
@@ -239,6 +245,7 @@ export default function Login() {
       userId,
       activeTabHost,
       setSession,
+      setError,
       request.topic,
       attempt,
       setAttempt,
