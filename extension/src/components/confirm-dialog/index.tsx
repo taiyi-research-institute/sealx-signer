@@ -47,26 +47,69 @@ const ConfirmDialog = ({
 
   const dialog = (
     <div
-      className="fixed inset-0 bg-[var(--sx-overlay)] flex items-center justify-center z-[100] p-4"
+      // Full-screen, viewport-centered overlay. Styled INLINE (not via Tailwind
+      // utilities) on purpose: this dialog is portaled to document.body, outside the
+      // panel's styled subtree, and utility-class generation there is not reliable.
+      // Inline styles guarantee the centering regardless of the CSS build.
+      style={{
+        position: 'fixed',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 16,
+        background: 'var(--sx-overlay, rgba(16, 24, 32, 0.82))',
+        zIndex: 100,
+      }}
       role="alertdialog"
       aria-modal="true"
       aria-labelledby="confirm-dialog-title"
       aria-describedby="confirm-dialog-desc"
     >
-      <div className="flex flex-col items-center rounded-[16px] bg-[var(--sx-surface)] px-6 py-5 shadow-[var(--sx-shadow-raised)] w-full max-w-[340px]">
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          width: '100%',
+          maxWidth: 340,
+          background: 'var(--sx-surface, #fff)',
+          borderRadius: 16,
+          padding: '20px 24px',
+          boxShadow: 'var(--sx-shadow-raised, 0 14px 34px rgba(16,24,32,0.2))',
+          boxSizing: 'border-box',
+        }}
+      >
         <div
           id="confirm-dialog-title"
-          className="text-[var(--sx-text)] text-[1.125rem] font-[800] mb-2 text-center"
+          style={{
+            color: 'var(--sx-text, #17202a)',
+            fontSize: 18,
+            fontWeight: 800,
+            textAlign: 'center',
+            marginBottom: 8,
+          }}
         >
           {title}
         </div>
         <div
           id="confirm-dialog-desc"
-          className="text-[var(--sx-muted)] text-[0.875rem] font-[600] leading-[1.55] mb-5 text-center whitespace-pre-line"
+          style={{
+            color: 'var(--sx-muted, #5a6677)',
+            fontSize: 14,
+            fontWeight: 600,
+            lineHeight: 1.55,
+            textAlign: 'center',
+            whiteSpace: 'pre-line',
+            marginBottom: 20,
+          }}
         >
           {description}
         </div>
-        <div className="flex gap-3 w-full">
+        <div style={{ display: 'flex', gap: 12, width: '100%' }}>
           <Button
             variant="secondary"
             onClick={onCancel}
