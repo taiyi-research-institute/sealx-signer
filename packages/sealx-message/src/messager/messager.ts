@@ -312,13 +312,15 @@ export default abstract class MessagerBase implements Messager {
     };
     // Serialize to a plain string. An Error object does not survive chrome.runtime
     // structured cloning (it arrives as `{}`), so callers would see no message.
-    // Preserve the message so the UI can display the real reason.
+    // Preserve the message so the UI can display the real reason. Always yield a
+    // NON-EMPTY string: some errors carry no text (`class PinError extends Error {}`,
+    // `throw new PinError()`), and an empty error would look like success downstream.
     const errorText =
       error instanceof Error
-        ? error.message
+        ? (error.message || error.name || 'Error')
         : typeof error === 'string'
-          ? error
-          : (() => { try { return JSON.stringify(error) } catch { return String(error) } })();
+          ? (error || 'Error')
+          : (() => { try { return JSON.stringify(error) || 'Error' } catch { return String(error) || 'Error' } })();
     const response: SealxResponse<T> = {
       ...request,
       header,
@@ -413,7 +415,13 @@ export default abstract class MessagerBase implements Messager {
           message.header.requestId === sendMsg.header.requestId
         ) {
           this.removeListener(handle);
-          if (message.error) {
+          // Detect failure by the PRESENCE of the `error` field, not its truthiness.
+          // A success reply (`reply()`) never sets `error`; `replyError()` always does.
+          // `if (message.error)` was truthiness-based, so an error whose message was an
+          // EMPTY string (e.g. `throw new PinError()` with no text) fell through to the
+          // success branch and the caller resolved with the echoed request payload as if
+          // it were a valid response — a wrong PIN looked like a successful login.
+          if ('error' in message && message.error !== undefined) {
             rejected(message.error);
           } else {
             try {
