@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write   # create the GitHub Release after publish
   id-token: write   # npm provenance (OIDC) — only works in this CI context
 
 concurrency:
@@ -124,3 +124,28 @@ jobs:
           fi
         env:
           NODE_AUTH_TOKEN: ${{ secrets.SEALX_SIGNER_NPM_TOKEN }}
+
+      - name: Create GitHub Release
+        # Record the release on GitHub (the npm publish above is the real artifact).
+        # Without this the Releases page goes stale — the old per-package flow created
+        # Releases, but this tag-triggered one only published to npm.
+        # `--generate-notes` builds notes from the commits since the previous
+        # packages-v* tag; the newest Release becomes "Latest" automatically.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG='${{ steps.rel.outputs.tag }}'
+          if [ -f packages-v-latest.json ]; then
+            SUMMARY=$(node -e "console.log(require('./packages-v-latest.json').released.join(', '))")
+          else
+            SUMMARY="packages ${TAG}"
+          fi
+          gh release create "$TAG" \
+            --title "${SUMMARY}" \
+            --notes "${SUMMARY}
+
+          Published to npm: ${SUMMARY}
+          Tag: ${TAG}" \
+            --generate-notes \
+            --verify-tag
