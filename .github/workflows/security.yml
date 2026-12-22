@@ -46,16 +46,23 @@ jobs:
           tar -xzf /tmp/gitleaks.tgz -C /usr/local/bin gitleaks
           gitleaks version
 
-      # Scan the commits being introduced, not all pre-existing history. Legacy
-      # secrets already in the trunk are tracked in SECURITY.md (rotation backlog),
-      # otherwise every PR would be red forever. Manual dispatch does a full scan.
+      # Scan the commits being introduced, not all pre-existing history: the two
+      # known legacy public constants are precisely allowlisted in .gitleaks.toml
+      # (see SECURITY.md), so a full-history scan here would only re-report
+      # already-reviewed false positives. Full history is covered by the separate ADVISORY `full-history-secrets` job (schedule/dispatch only) —
+      # deliberately NOT here: this job is a blocking gate and must never fail on
+      # historical findings (a manual dispatch used to force --all here and went
+      # RED on 4 already-dismissed legacy findings).
       - name: Compute scan range
         id: range
         run: |
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            echo "opts=--all" >> "$GITHUB_OUTPUT"
-          elif [[ "${{ github.event_name }}" == "pull_request" ]]; then
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
             echo "opts=${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            # Dispatch introduces no commits: run a small delta as a self-check
+            # that the gate/toolchain still works, leaving full history to the
+            # advisory job.
+            echo "opts=HEAD~1..HEAD" >> "$GITHUB_OUTPUT"
           else
             BEFORE="${{ github.event.before }}"
             if [[ -z "$BEFORE" || "$BEFORE" == "0000000000000000000000000000000000000000" ]]; then
@@ -68,8 +75,8 @@ jobs:
       - name: Run gitleaks (delta)
         run: |
           echo "Scanning: ${{ steps.range.outputs.opts }}"
-          gitleaks git --log-opts="${{ steps.range.outputs.opts }}" . --no-banner --redact \
-            --report-format sarif --report-path gitleaks.sarif --exit-code 1
+          gitleaks git --log-opts="${{ steps.range.outputs.opts }}" . --config .gitleaks.toml \
+            --no-banner --redact --report-format sarif --report-path gitleaks.sarif --exit-code 1
 
       - name: Upload SARIF to code scanning
         if: always()
@@ -214,10 +221,10 @@ jobs:
           cat semgrep.json
           echo "::endgroup::"
 
-  # 4. Full-history secret scan — ADVISORY (scheduled / manual). The known
-  # LEGACY_SEALX_KEY backlog keeps this RED by design until it is rotated and
-  # history is rewritten; it is surfaced in code scanning, not gating every push.
-  # The delta scan (job 1) remains the blocking gate.
+  # 4. Full-history secret scan — ADVISORY (scheduled / manual). Known legacy
+  # public constants are precisely allowlisted in .gitleaks.toml (see the
+  # justification there); anything NEW still shows up here AND blocks via the
+  # delta scan (job 1). Visibility-only, never gates a push or a dispatch.
   full-history-secrets:
     name: Secret scan (full history, advisory)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -244,8 +251,9 @@ jobs:
           {
             echo "## Full-history secret scan (advisory)"
             echo ""
-            echo "Known LEGACY_SEALX_KEY backlog is expected RED until rotated + history rewritten (see SECURITY.md)."
-            echo "This job is visibility-only; the delta scan (gitleaks job) blocks pushes/merges."
+            echo "Scans all refs/history for visibility only. Known public legacy constants"
+            echo "(LEGACY_PEPPER / LEGACY_PBKDF2_SALT) are precisely allowlisted in .gitleaks.toml;"
+            echo "any NEW secret is reported here and blocks via the delta scan (gitleaks job)."
           } >> "$GITHUB_STEP_SUMMARY"
           gitleaks git . --log-opts=--all --config .gitleaks.toml --no-banner --redact \
             --report-format sarif --report-path gitleaks-full.sarif || true

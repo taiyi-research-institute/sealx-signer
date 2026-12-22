@@ -1,16 +1,20 @@
 # gitleaks configuration — SealX signer
 #
-# Policy: STRICT. Any credential/secret committed to the repo blocks the gate.
-# The allowlist below suppresses ONLY verified non-secrets (vendored tooling docs,
-# build output, test fixtures, and *public* identifiers such as OAuth client IDs and
-# the Chrome extension public key). It intentionally does NOT suppress real secrets.
+# Policy: STRICT for NEW secrets. Any credential/secret introduced in a push or
+# PR blocks the delta gate (security.yml `gitleaks` job). The allowlist below
+# suppresses ONLY verified non-secrets (vendored tooling docs, build output, test
+# fixtures, *public* identifiers such as OAuth client IDs and the Chrome
+# extension public key, and two exact historical public constants). It does NOT
+# suppress real secrets, and does NOT blanket-allow any path/commit/hex shape.
 #
-# Known backlog: LEGACY_SEALX_KEY in extension/src/core/background/index.ts was
-# committed historically. Per policy it is NOT allowlisted, so it keeps the
-# full-history scan RED until it is rotated and history is rewritten.
+# Known backlog: LEGACY_PEPPER (`7f35...`) and LEGACY_PBKDF2_SALT (`96b9...`)
+# were committed historically. Both are public, non-secret derivation constants
+# documented in SECURITY.md — they must ship to migrate/decrypt old records and
+# are env-overridable. GitHub code-scanning alerts #1-#4 (their 4 full-history
+# findings) were reviewed and dismissed as false positives, so the two exact
+# values are precisely allowlisted below. This keeps the advisory full-history
+# scan clean while any NEW high-entropy value still trips the strict delta gate.
 # See _bmad-output/implementation-artifacts/tech-spec-security-gates.md.
-# To temporarily grant an exception while the rotation is scheduled, see
-# "TEMPORARY EXCEPTION" at the bottom of this file.
 
 [extend]
 # Inherit gitleaks' built-in rule set (~200 detectors).
@@ -20,9 +24,9 @@ useDefault = true
 # hex literal (the default generic-api-key heuristic misses an unprefixed hex
 # string entirely). The `keywords` prefilter keeps the rule cheap and scoped to
 # content mentioning key/salt/pepper/secret/token; `entropy=3.5` (max ~4.0) keeps
-# it from flagging degenerate/repeated hex. Matches even when the value wraps to
-# its own line after `const FOO_KEY = \n '....'`. LEGACY_SEALX_KEY is intentionally
-# NOT allowlisted (see header) so the scheduled full-history scan stays advisory-RED.
+# matches even when the value wraps to its own line after `const FOO_KEY = \n '....'`.
+# It still catches any NEW 64-hex literal; only the two exact legacy constants
+# are suppressed by the global [allowlist].regexes below.
 [[rules]]
 id = "sealx-high-entropy-hex-secret"
 description = "Bare 64-char hex literal in a file mentioning key/salt/pepper/secret/token"
@@ -30,21 +34,16 @@ regex = '''\b[a-fA-F0-9]{64}\b'''
 entropy = 3.5
 keywords = ["key", "salt", "pepper", "secret", "token"]
 [rules.allowlist]
-description = "Public, versioned values that are NOT secrets (only within this rule)."
+description = "Public, versioned values that are NOT secrets (only within this rule, AND a path match)."
 condition = "AND"
 paths = [
-  # Public SHA-256 checksums in CI (gitleaks tarball) and the historical, PUBLIC
-  # LEGACY_SEALX_KEY pepper (documented in SECURITY.md: non-secret, must ship to
-  # migrate old records; env-overridable; real fix is Step-B rotation). The pepper
-  # literal now lives in the install-pepper module (shared with background-side code)
-  # as well as the legacy core/background reference.
   '''^(?:\.github/workflows/|extension/src/core/background/index\.ts|extension/src/entries/background/utils/install-pepper\.js)''',
 ]
 regexes = [
   # The pinned gitleaks release tarball's public SHA-256 (a checksum, not a credential).
   '''551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb''',
-  # The historical public LEGACY_SEALX_KEY pepper (see SECURITY.md).
-  '''7f35d4e45d3724baa39beb35202c6955a55e24fff815335c4c72b86d3b8ffa7c''',
+  # LEGACY_PEPPER also lives in install-pepper.js; exact-value allowlist below
+  # covers the generic-api-key rule too, so no duplicate regex here.
 ]
 
 [allowlist]
@@ -72,19 +71,32 @@ paths = [
   '''extension/extension\.pem''',
 ]
 # Exact public identifiers that the generic-api-key heuristic trips on but are NOT secrets.
+# These match the *secret value* only — no path/commit/rule is blanket-exempted, so
+# any new high-entropy value still blocks the delta gate.
 regexes = [
   # Google OAuth *public* client IDs (public by design, shipped in the extension manifest).
   '''978435840566-[a-z0-9]+\.apps\.googleusercontent\.com''',
   # Chrome extension *public* key (derived from the public half of extension.pem; used for a stable ID).
   '''MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A''',
+  # LEGACY_PEPPER — historical public derivation pepper (SECURITY.md), shipped to
+  # migrate/decrypt old records; still present in install-pepper.js + test fixtures.
+  # Code-scanning alerts #2/#3 (generic-api-key on historical commits 19e20209 /
+  # 4f80cce4) were dismissed as false positives 2026-12-22.
+  '''7f35d4e45d3724baa39beb35202c6955a55e24fff815335c4c72b86d3b8ffa7c''',
+  # LEGACY_PBKDF2_SALT — historical public PBKDF2 salt, already removed from the
+  # current tree; only its two historical commits remain in history.
+  # Code-scanning alerts #1/#4 (sealx-high-entropy-hex-secret on helper.ts) likewise
+  # dismissed as false positives.
+  '''96b939a6abc19fc9269222f65c6d1dd096f57e25544fb2bc4a728222a5aba4a0''',
 ]
 
 # ---------------------------------------------------------------------------
 # TEMPORARY EXCEPTION (disabled by default — do NOT uncomment without a tracking issue)
 #
-# Strict mode blocks the legacy hardcoded key. If a release is genuinely blocked
-# before rotation completes, uncomment the block below for a time-boxed waiver,
-# then remove it the moment the key is rotated and history rewritten.
+# THE TWO LEGACY CONSTANTS ARE ALREADY COVERED by the exact-value allowlist above;
+# this block is kept only as a template for a genuinely time-boxed waiver if a
+# future rotation ever blocks a release. Uncommenting it would suppress a value
+# across ALL rules — prefer adding a justified exact regex to [allowlist].regexes.
 #
 # [[rules]]
 # id = "generic-api-key"

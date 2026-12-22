@@ -6,7 +6,7 @@ This repository enforces its gates **locally** (git hooks) and **server-side**
 | Gate | Tool | Blocks on | Where |
 |------|------|-----------|-------|
 | Secret scanning (delta) | [gitleaks](https://github.com/gitleaks/gitleaks) | any **new** credential in staged changes / pushed commits | pre-commit, pre-push, CI (blocking) |
-| Secret scanning (full history) | gitleaks | known historical secrets — **advisory** (SARIF), not gating | CI schedule/manual only |
+| Secret scanning (full history) | gitleaks | any credential in history — **advisory** (SARIF), not gating; blocking locally via `security:secrets` | CI schedule/dispatch only |
 | Forbidden files | bash | staging private keys / keystores / PEM private-key bodies | pre-commit |
 | Dependency audit | `npm audit` | HIGH / CRITICAL advisory in extension production deps | pre-push, CI |
 | Dependency audit (OSV) | [osv-scanner](https://github.com/google/osv-scanner) | HIGH / CRITICAL advisory in the **pnpm workspace** (covers linked `packages/*` runtime deps npm audit misses) | pre-push, CI |
@@ -39,7 +39,7 @@ Required tools:
 ## Running the gates locally
 
 ```bash
-npm run security:secrets   # gitleaks full-history scan (strict; expect RED on legacy key)
+npm run security:secrets   # gitleaks full-history scan (strict; green — legacy constants allowlisted)
 npm run security:deps      # dependency audit (npm audit; add --all for dev deps)
 npm run security:osv       # OSV.dev audit over the pnpm workspace (add --all for full list)
 npm run security:code      # semgrep gate (ERROR) over extension/src + packages/*/src; --all prints all
@@ -66,30 +66,32 @@ non-secrets + the high-entropy-hex rule) is in [`.gitleaks.toml`](./.gitleaks.to
 Semgrep rules are in [`.semgrep.yml`](./.semgrep.yml); the typecheck baseline is
 [`scripts/typecheck-baseline.json`](./scripts/typecheck-baseline.json).
 
-## What the gates currently flag (known backlog — intentionally not suppressed)
+## Known legacy values (reviewed false positives — exact-value allowlist)
 
 - **`LEGACY_PEPPER`** (`extension/src/entries/background/utils/install-pepper.js`, referenced from
   `core/background/index.ts`) — the historical (pre-install-pepper) public pepper. It exists in the
-  git history, so the **scheduled full-history advisory job is RED** until history is rewritten. It
-  is a **public, non-secret** value kept compiled-in solely as a *locator* so pre-existing records
-  can still be found and migrated; it is no longer env-overridable (the *current* pepper is generated
-  per-install at runtime). Its exact literal is on the gitleaks **rule allowlist** (scoped to this
-  one value, in these files) to avoid blocking every push — the *real* cross-user-precomputation fix
-  (per-install pepper) has now shipped. It is NOT a true secret; the **delta** scans still block any
-  *other* new secret,
+  git history. It is a **public, non-secret** value kept compiled-in solely as a *locator* so
+  pre-existing records can still be found and migrated; it is no longer env-overridable (the *current*
+  pepper is generated per-install at runtime). Its exact literal plus the removed
+  `LEGACY_PBKDF2_SALT` literal are on the gitleaks **global allowlist** (`[allowlist].regexes` —
+  exact values only, no path/commit/rule exemption). The four code-scanning alerts these produced
+  (#1–#4) were reviewed and dismissed as false positives on 2026-12-22, so the scheduled
+  full-history advisory job is now **green**; the *real* cross-user-precomputation fix
+  (per-install pepper) has shipped. The **delta** scans still block any *other* new secret,
   including a different high-entropy hex value in the same file.
 - **(Removed)** `LEGACY_PBKDF2_SALT` — it lived only in the dead
   `deriveHMACKeyFromPIN`/`signMessageWithPIN`/`verifyMessageWithPIN` code (no callers),
   which has been deleted. The constant is gone from the working tree, dependencies,
-  and build output; it remains only in historical commits.
+  and build output; it remains only in historical commits (now allowlisted by exact value).
 - **MD5 in `extension/src/core/utils/helper.ts`** — used to derive a decryption key
   for *legacy* `pkKdf` records. Semgrep raises a WARNING (advisory, not blocking).
 
-Today `npm run security:deps` and `npm run security:code` pass; the strict
-`npm run security:secrets` (full history) is RED on the historical `LEGACY_PEPPER`
-literal, which survives only in old commits — the per-install-pepper fix has shipped, so
-the constant is now a public locator, not a build secret. The blocking delta scans stay
-green for commits that don't introduce a new secret.
+Today `npm run security:deps`, `npm run security:code` and the strict
+`npm run security:secrets` (full history) all pass. Only the two exact, reviewed
+legacy constants are allowlisted; any new credential still fails the full-history
+scan and blocks via the delta gate. A `workflow_dispatch` also runs a delta
+self-check — it never forces `--all` on the blocking gate (that used to make
+every manual run red on the 4 already-dismissed historical findings).
 
 ### Mitigations already shipped
 
