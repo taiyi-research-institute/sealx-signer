@@ -1,7 +1,7 @@
 {
     "type": "module",
     "name": "sealx-sdk",
-    "version": "1.0.37",
+    "version": "1.0.38",
     "description": "JavaScript/TypeScript SDK for interacting with the SealX browser extension",
     "keywords": [
         "sealx",
